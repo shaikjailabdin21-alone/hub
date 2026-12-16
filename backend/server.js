@@ -7,6 +7,7 @@ dotenv.config({ path: path.join(__dirname, '.env') });
 
 const express = require('express');
 const cors = require('cors');
+const { validateEnv, isProductionEnv } = require('./config/env');
 const { connectDB, disconnectDB, getDBStatus } = require('./config/database');
 const seedData = require('./seed');
 const { initWeeklyCron, stopWeeklyCron } = require('./services/schedulerService');
@@ -135,7 +136,9 @@ let isShuttingDown = false;
  * @returns {Promise<import('http').Server>}
  */
 const listenWithFallback = () => {
-  const portsToTry = Array.from(new Set([PORT, 5001, 5002, 5005]));
+  const portsToTry = isProductionEnv()
+    ? [PORT]
+    : Array.from(new Set([PORT, 5001, 5002, 5005]));
 
   return new Promise((resolve, reject) => {
     let portIndex = 0;
@@ -184,6 +187,7 @@ const startServer = async () => {
 
   startupPromise = (async () => {
     try {
+      validateEnv();
       await connectDB();
       await seedData();
       initWeeklyCron();

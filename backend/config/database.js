@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { isProductionEnv, maskUri } = require('./env');
 
 const DEFAULT_LOCAL_URI = 'mongodb://127.0.0.1:27017/hub_learning';
 
@@ -15,17 +16,15 @@ let isShuttingDown = false;
 let hasConnectedOnce = false;
 
 /**
- * Mask credentials in a MongoDB connection URI before logging.
+ * Detect whether a connection string targets MongoDB Atlas.
  * @param {string} uri
- * @returns {string}
+ * @returns {boolean}
  */
-const maskMongoUri = (uri) => {
-  if (!uri || typeof uri !== 'string') return '(unset)';
-  return uri.replace(/(mongodb(?:\+srv)?:\/\/)([^/@]+@)/i, '$1***@');
-};
+const isAtlasUri = (uri) =>
+  /^mongodb\+srv:/i.test(uri) || /\.mongodb\.net/i.test(uri || '');
 
 /**
- * Pause execution for a bounded retry delay, aborting early if shutting down.
+ * Pause execution for a bounded retry delay.
  * @param {number} ms
  * @returns {Promise<void>}
  */
@@ -33,6 +32,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Determine whether a MongoDB connection error is transient and worth retrying.
+ * Authentication errors and invalid URIs fail fast instead of stalling Render deploys.
  * @param {Error} err
  * @returns {boolean}
  */
@@ -41,10 +41,13 @@ const isRetryableConnectionError = (err) => {
   const name = (err?.name || '').toLowerCase();
 
   if (
+    err?.code === 8000 ||
     name.includes('mongoparseerror') ||
     message.includes('invalid scheme') ||
+    message.includes('bad auth') ||
     message.includes('authentication failed') ||
-    message.includes('auth failed')
+    message.includes('auth failed') ||
+    message.includes('querysrv enotfound')
   ) {
     return false;
   }
@@ -52,29 +55,62 @@ const isRetryableConnectionError = (err) => {
 };
 
 /**
- * Print actionable diagnostics for MongoDB connection failures.
+ * Print actionable diagnostics for local, MongoDB Atlas, and Render connection failures.
  * @param {Error} err
  * @param {string} maskedUri
+ * @param {boolean} isAtlas
  */
-const logConnectionTroubleshooting = (err, maskedUri) => {
+const logConnectionTroubleshooting = (err, maskedUri, isAtlas) => {
   const msg = err?.message || 'Unknown error';
+  const msgLower = msg.toLowerCase();
+
   console.error('\n[Database] ====================================================');
   console.error(`[Database] Failed to connect to MongoDB: ${maskedUri}`);
   console.error(`[Database] Error: ${msg}`);
 
-  if (msg.includes('ECONNREFUSED')) {
+  if (
+    err?.code === 8000 ||
+    msgLower.includes('bad auth') ||
+    msgLower.includes('authentication failed') ||
+    msgLower.includes('auth failed')
+  ) {
+    console.error('[Database] Cause: MongoDB Atlas authentication failed.');
+    console.error('[Database] Fix:');
+    console.error('  1. Verify username and password in Atlas -> Database Access.');
+    console.error('  2. URL-encode special password characters (@ -> %40, : -> %3A, # -> %23, % -> %25).');
+    console.error('  3. Ensure the database user has readWrite permissions on the target database.');
+  } else if (
+    msgLower.includes('whitelist') ||
+    msgLower.includes('could not connect to any servers in your mongodb atlas cluster')
+  ) {
+    console.error('[Database] Cause: MongoDB Atlas cluster is unreachable or blocking your IP address.');
+    console.error('[Database] Fix:');
+    console.error('  1. In MongoDB Atlas -> Network Access -> Add IP Address:');
+    console.error('     - Add your current local IP for development.');
+    console.error('     - Add 0.0.0.0/0 (or Render outbound IPs) for Render cloud deployments.');
+    console.error('  2. Confirm the Atlas M0/cluster is active and not paused.');
+  } else if (msgLower.includes('querysrv')) {
+    console.error('[Database] Cause: DNS SRV lookup failed for the MongoDB Atlas hostname.');
+    console.error('[Database] Fix:');
+    console.error('  1. Verify the cluster hostname copied from Atlas -> Connect -> Drivers.');
+    console.error('  2. Check DNS connectivity / firewall rules for _mongodb._tcp SRV records.');
+  } else if (msg.includes('ECONNREFUSED')) {
     console.error('[Database] Cause: No MongoDB server is accepting connections at the configured host/port.');
-    console.error('[Database] Arch Linux Quick Fix:');
-    console.error('  - Docker (recommended): npm run db:up  (or: docker compose up -d mongodb)');
-    console.error('  - Native AUR mongod:    yay -S mongodb-bin && sudo systemctl enable --now mongodb');
-    console.error('  - Verify .env contains: MONGODB_URI=mongodb://127.0.0.1:27017/hub_learning');
+    if (isProductionEnv()) {
+      console.error('[Database] Render Fix: Set MONGODB_URI to your MongoDB Atlas SRV string in Render Environment Variables.');
+    } else {
+      console.error('[Database] Arch Linux Quick Fix:');
+      console.error('  - Docker (recommended): npm run db:up  (or: docker compose up -d mongodb)');
+      console.error('  - Native AUR mongod:    yay -S mongodb-bin && sudo systemctl enable --now mongodb');
+      console.error('  - Or configure MongoDB Atlas MONGODB_URI in backend/.env');
+    }
   } else if (msg.includes('ENOTFOUND')) {
     console.error('[Database] Cause: MongoDB hostname could not be resolved. Check MONGODB_URI and DNS/network.');
-  } else if (/authentication failed|auth failed/i.test(msg)) {
-    console.error('[Database] Cause: Invalid MongoDB username/password or authSource in MONGODB_URI.');
-  } else if (/timed out|serverselection/i.test(msg)) {
+  } else if (msgLower.includes('timed out') || msgLower.includes('serverselection')) {
     console.error('[Database] Cause: Connection timed out waiting for MongoDB server selection.');
-    console.error('[Database] Verify MongoDB is running, port 27017 is reachable, or Atlas IP allowlist is configured.');
+    if (isAtlas) {
+      console.error('[Database] Verify Atlas Network Access allowlist, credentials, and cluster status.');
+    }
   }
   console.error('[Database] ====================================================\n');
 };
@@ -127,7 +163,7 @@ const parsePositiveInt = (raw, fallback) => {
 };
 
 /**
- * Connect to persistent MongoDB storage with bounded retries and timeout handling.
+ * Connect to persistent MongoDB (Atlas or local) with bounded retries and timeout handling.
  * Prevents duplicate connections when called multiple times concurrently.
  * @returns {Promise<mongoose.Connection>}
  */
@@ -143,14 +179,24 @@ const connectDB = async () => {
   isShuttingDown = false;
   attachConnectionListeners();
 
+  const isProduction = isProductionEnv();
   const rawUri = (process.env.MONGODB_URI || '').trim();
+
+  if (isProduction && !rawUri) {
+    throw new Error(
+      'MONGODB_URI is required in production/Render. Configure your MongoDB Atlas URI in environment variables.'
+    );
+  }
+
   if (!rawUri) {
     console.warn(
       `[Database] MONGODB_URI is not set in environment; defaulting to ${DEFAULT_LOCAL_URI}`
     );
   }
+
   const uri = rawUri || DEFAULT_LOCAL_URI;
-  const maskedUri = maskMongoUri(uri);
+  const maskedUri = maskUri(uri);
+  const isAtlas = isAtlasUri(uri);
 
   if (!/^mongodb(\+srv)?:\/\//i.test(uri)) {
     throw new Error(
@@ -158,20 +204,31 @@ const connectDB = async () => {
     );
   }
 
-  const isProduction = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
-  const maxRetries = parsePositiveInt(process.env.MONGODB_MAX_RETRIES, 5);
+  if (isProduction && /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(uri)) {
+    throw new Error(
+      `Invalid production MONGODB_URI "${maskedUri}". Localhost cannot be used on Render.`
+    );
+  }
+
+  const maxRetries = parsePositiveInt(
+    process.env.MONGODB_MAX_RETRIES,
+    isProduction || isAtlas ? 3 : 5
+  );
   const baseDelayMs = parsePositiveInt(process.env.MONGODB_RETRY_DELAY_MS, 2000);
   const serverSelectionTimeoutMS = parsePositiveInt(
     process.env.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
-    isProduction ? 30000 : 5000
+    isProduction || isAtlas ? 20000 : 5000
   );
 
   const connectOptions = {
     serverSelectionTimeoutMS,
-    connectTimeoutMS: isProduction ? 30000 : 10000,
+    connectTimeoutMS: isProduction || isAtlas ? 20000 : 10000,
     socketTimeoutMS: 45000,
+    heartbeatFrequencyMS: 10000,
     maxPoolSize: 10,
     minPoolSize: 1,
+    retryWrites: true,
+    w: 'majority',
     ...( /^mongodb\+srv:/i.test(uri) ? {} : { family: 4 } ),
   };
 
@@ -188,6 +245,11 @@ const connectDB = async () => {
           `[Database] Connecting to MongoDB (${maskedUri}) [attempt ${attempt}/${maxRetries}]...`
         );
         await mongoose.connect(uri, connectOptions);
+        if (isAtlas && mongoose.connection.name === 'test') {
+          console.warn(
+            '[Database] Connected to Atlas default "test" database. Specify /hub_learning in MONGODB_URI to isolate application data.'
+          );
+        }
         console.log('[Database] MongoDB connected successfully.');
         console.log('[Database] Database initialization completed.');
         return mongoose.connection;
@@ -207,7 +269,7 @@ const connectDB = async () => {
       }
     }
 
-    logConnectionTroubleshooting(lastError, maskedUri);
+    logConnectionTroubleshooting(lastError, maskedUri, isAtlas);
     throw lastError;
   })();
 
@@ -259,5 +321,5 @@ module.exports = {
   connectDB,
   disconnectDB,
   getDBStatus,
-  maskMongoUri,
+  maskMongoUri: maskUri,
 };

@@ -149,7 +149,12 @@ const migrate = async () => {
   let targetClient = null;
 
   try {
-    targetClient = new MongoClient(targetUri, { serverSelectionTimeoutMS: 5000, family: 4 });
+    const clientOpts = (uri) => ({
+      serverSelectionTimeoutMS: 20000,
+      ...( /^mongodb\+srv:/i.test(uri) ? {} : { family: 4 } ),
+    });
+
+    targetClient = new MongoClient(targetUri, clientOpts(targetUri));
     await targetClient.connect();
 
     let sourceUri = explicitFromUri;
@@ -163,7 +168,7 @@ const migrate = async () => {
       sourceUri = tempReader.uri;
     }
 
-    sourceClient = new MongoClient(sourceUri, { serverSelectionTimeoutMS: 5000, family: 4 });
+    sourceClient = new MongoClient(sourceUri, clientOpts(sourceUri));
     await sourceClient.connect();
 
     const sourceDb = sourceClient.db();
