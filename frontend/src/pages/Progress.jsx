@@ -5,13 +5,39 @@ import ProgressBar from '../components/ProgressBar';
 
 const Progress = () => {
   const { user } = useAuth();
-  const { progress } = useProgress();
+  const { progress, loading, error, fetchProgress } = useProgress();
 
-  const overallPct = progress?.overallPercentage || 68;
+  const overallPct = progress?.overallPercentage ?? 0;
   const hubStats = progress?.hubStats || {};
 
   return (
     <div className="progress-page progress-dashboard animate-fade-in">
+      {error && (
+        <div
+          style={{
+            padding: '0.9rem 1.25rem',
+            marginBottom: '1.25rem',
+            borderRadius: 'var(--radius-sm)',
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#f87171',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '1rem',
+          }}
+        >
+          <span>⚠️ {error}</span>
+          <button type="button" className="btn-secondary" onClick={fetchProgress} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
+            Retry
+          </button>
+        </div>
+      )}
+      {loading && (
+        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
+          Syncing progress from server...
+        </div>
+      )}
       {/* Top Banner with Circular Gauge */}
       <section className="progress-hero-banner">
         <div style={{ flex: '1 1 420px', maxWidth: '580px' }}>
@@ -63,7 +89,7 @@ const Progress = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-topics">📚</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.completedTopicsCount || 24}</span>
+            <span className="stat-val">{progress?.completedTopicsCount ?? 0}</span>
             <span className="stat-label">Topics Completed</span>
           </div>
         </div>
@@ -71,7 +97,7 @@ const Progress = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-quizzes">🎯</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.completedQuizzesCount || 18}</span>
+            <span className="stat-val">{progress?.completedQuizzesCount ?? 0}</span>
             <span className="stat-label">Quizzes Passed</span>
           </div>
         </div>
@@ -81,7 +107,7 @@ const Progress = () => {
             📊
           </div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.avgQuizScore || 84}%</span>
+            <span className="stat-val">{progress?.avgQuizScore ?? 0}%</span>
             <span className="stat-label">Average Quiz Score</span>
           </div>
         </div>
@@ -89,7 +115,7 @@ const Progress = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-streak">🔥</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.streak || 7} Days</span>
+            <span className="stat-val">{progress?.streak ?? 7} Days</span>
             <span className="stat-label">Learning Streak</span>
           </div>
         </div>
@@ -112,11 +138,11 @@ const Progress = () => {
           <div className="hub-progress-card">
             <div className="hub-progress-card-header">
               <span className="hub-progress-name">💻 Technical Hub</span>
-              <span className="hub-progress-pct">{hubStats.technical?.percentage || 67}%</span>
+              <span className="hub-progress-pct">{hubStats.technical?.percentage ?? 0}%</span>
             </div>
-            <ProgressBar value={hubStats.technical?.percentage || 67} height="8px" gradient="var(--accent-gradient)" />
+            <ProgressBar value={hubStats.technical?.percentage ?? 0} height="8px" gradient="var(--accent-gradient)" />
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              {hubStats.technical?.completed || 6} of {hubStats.technical?.total || 9} modules completed
+              {hubStats.technical?.completed ?? 0} of {hubStats.technical?.total ?? 14} modules completed
             </div>
           </div>
 
@@ -124,12 +150,12 @@ const Progress = () => {
             <div className="hub-progress-card-header">
               <span className="hub-progress-name">✨ Skills Hub</span>
               <span className="hub-progress-pct" style={{ color: '#38bdf8' }}>
-                {hubStats.skills?.percentage || 63}%
+                {hubStats.skills?.percentage ?? 0}%
               </span>
             </div>
-            <ProgressBar value={hubStats.skills?.percentage || 63} height="8px" gradient="linear-gradient(135deg, #0284c7 0%, #0369a1 100%)" />
+            <ProgressBar value={hubStats.skills?.percentage ?? 0} height="8px" gradient="linear-gradient(135deg, #0284c7 0%, #0369a1 100%)" />
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              {hubStats.skills?.completed || 5} of {hubStats.skills?.total || 8} competencies developed
+              {hubStats.skills?.completed ?? 0} of {hubStats.skills?.total ?? 0} competencies developed
             </div>
           </div>
 
@@ -137,12 +163,12 @@ const Progress = () => {
             <div className="hub-progress-card-header">
               <span className="hub-progress-name">⚡ Coding Hub</span>
               <span className="hub-progress-pct" style={{ color: '#4ade80' }}>
-                {hubStats.coding?.percentage || 71}%
+                {hubStats.coding?.percentage ?? 0}%
               </span>
             </div>
-            <ProgressBar value={hubStats.coding?.percentage || 71} height="8px" gradient="linear-gradient(135deg, #16a34a 0%, #15803d 100%)" />
+            <ProgressBar value={hubStats.coding?.percentage ?? 0} height="8px" gradient="linear-gradient(135deg, #16a34a 0%, #15803d 100%)" />
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              {hubStats.coding?.completed || 10} of {hubStats.coding?.total || 14} algorithms mastered
+              {hubStats.coding?.completed ?? 0} of {hubStats.coding?.total ?? 0} algorithms mastered
             </div>
           </div>
 
@@ -150,12 +176,12 @@ const Progress = () => {
             <div className="hub-progress-card-header">
               <span className="hub-progress-name">🎯 Career Hub</span>
               <span className="hub-progress-pct" style={{ color: '#fbbf24' }}>
-                {hubStats.career?.percentage || 80}%
+                {hubStats.career?.percentage ?? 0}%
               </span>
             </div>
-            <ProgressBar value={hubStats.career?.percentage || 80} height="8px" gradient="linear-gradient(135deg, #f59e0b 0%, #d97706 100%)" />
+            <ProgressBar value={hubStats.career?.percentage ?? 0} height="8px" gradient="linear-gradient(135deg, #f59e0b 0%, #d97706 100%)" />
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              {hubStats.career?.completed || 4} of {hubStats.career?.total || 5} placement milestones
+              {hubStats.career?.completed ?? 0} of {hubStats.career?.total ?? 0} placement milestones
             </div>
           </div>
 
@@ -163,12 +189,12 @@ const Progress = () => {
             <div className="hub-progress-card-header">
               <span className="hub-progress-name">🚀 Project Hub</span>
               <span className="hub-progress-pct" style={{ color: '#60a5fa' }}>
-                {hubStats.project?.percentage || 60}%
+                {hubStats.project?.percentage ?? 0}%
               </span>
             </div>
-            <ProgressBar value={hubStats.project?.percentage || 60} height="8px" gradient="linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)" />
+            <ProgressBar value={hubStats.project?.percentage ?? 0} height="8px" gradient="linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)" />
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              {hubStats.project?.completed || 3} of {hubStats.project?.total || 5} capstones published
+              {hubStats.project?.completed ?? 0} of {hubStats.project?.total ?? 5} capstones published
             </div>
           </div>
         </div>

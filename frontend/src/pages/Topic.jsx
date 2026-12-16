@@ -11,27 +11,44 @@ const Topic = () => {
   const [error, setError] = useState(null);
   const [showAnswer, setShowAnswer] = useState({});
   const [copiedCode, setCopiedCode] = useState(false);
+  const [savingComplete, setSavingComplete] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   const { progress, markTopicComplete } = useProgress();
 
   useEffect(() => {
     setLoading(true);
     setError(null);
+    setActionError('');
     topicService
       .getTopicById(topicSlug)
       .then((data) => {
         setTopic(data);
       })
       .catch((err) => {
-        setError('Topic not found or failed to load.');
+        setError(err.message || 'Topic not found or failed to load.');
       })
       .finally(() => setLoading(false));
   }, [topicSlug]);
 
-  const isCompleted = progress?.completedTopicsList?.includes(topicSlug);
+  const canonicalSlug = topic?.canonicalSlug || topic?.slug || topicSlug;
+  const isCompleted = Boolean(
+    topic?.isCompleted ||
+      progress?.completedTopicsList?.includes(canonicalSlug) ||
+      progress?.completedTopicsList?.includes(topicSlug)
+  );
 
   const handleMarkComplete = async () => {
-    await markTopicComplete(topicSlug, topic?.hubSlug || 'technical');
+    setSavingComplete(true);
+    setActionError('');
+    try {
+      await markTopicComplete(canonicalSlug, topic?.hubSlug || 'technical');
+      setTopic((prev) => (prev ? { ...prev, isCompleted: true } : prev));
+    } catch (err) {
+      setActionError(err.message || 'Failed to save progress.');
+    } finally {
+      setSavingComplete(false);
+    }
   };
 
   const handleCopyCode = (codeStr) => {
@@ -347,13 +364,20 @@ const Topic = () => {
               )}
             </div>
 
+            {actionError && (
+              <div style={{ fontSize: '0.82rem', color: '#f87171' }}>
+                ⚠️ {actionError}
+              </div>
+            )}
+
             <button
               type="button"
               className={isCompleted ? 'btn-secondary' : 'btn-primary'}
               onClick={handleMarkComplete}
+              disabled={savingComplete || isCompleted}
               style={{ width: '100%' }}
             >
-              {isCompleted ? '✓ Marked as Completed' : 'Mark as Complete ✓'}
+              {savingComplete ? 'Saving...' : isCompleted ? '✓ Marked as Completed' : 'Mark as Complete ✓'}
             </button>
 
             <Link

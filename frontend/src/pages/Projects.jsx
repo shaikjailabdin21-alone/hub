@@ -15,6 +15,8 @@ const Projects = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
   const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // Full-Frame Viewing & Editing State
   const [activeFullFrameProject, setActiveFullFrameProject] = useState(null);
@@ -41,11 +43,13 @@ const Projects = () => {
 
   const loadProjects = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const data = await projectService.getProjects();
       setProjects(data);
     } catch (err) {
       console.error('Error fetching projects:', err);
+      setErrorMsg(err.message || 'Failed to load projects.');
     } finally {
       setLoading(false);
     }
@@ -118,10 +122,15 @@ const Projects = () => {
       return;
     }
     if (window.confirm('Are you sure you want to permanently delete this project from the platform?')) {
-      await projectService.deleteProject(id);
-      setFeedbackMsg('Project removed successfully.');
-      setTimeout(() => setFeedbackMsg(''), 4000);
-      loadProjects();
+      setErrorMsg('');
+      try {
+        await projectService.deleteProject(id);
+        setFeedbackMsg('Project removed successfully.');
+        setTimeout(() => setFeedbackMsg(''), 4000);
+        await loadProjects();
+      } catch (err) {
+        setErrorMsg(err.message || 'Failed to delete project.');
+      }
     }
   };
 
@@ -131,7 +140,7 @@ const Projects = () => {
       alert('Access restricted: Only administrators can save projects.');
       return;
     }
-    if (!formData.title || !formData.description) return;
+    if (!formData.title || !formData.description || submitting) return;
 
     const payload = {
       ...formData,
@@ -140,25 +149,32 @@ const Projects = () => {
         : ['JavaScript', 'React'],
     };
 
-    let savedProject = null;
-    if (editingProjectId) {
-      savedProject = await projectService.updateProject(editingProjectId, payload);
-      setFeedbackMsg('Project updated successfully! Changes are live in Project Hub.');
-    } else {
-      savedProject = await projectService.createProject(payload);
-      setFeedbackMsg('New project saved and published! Now opening in Full Frame view 🚀');
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      let savedProject = null;
+      if (editingProjectId) {
+        savedProject = await projectService.updateProject(editingProjectId, payload);
+        setFeedbackMsg('Project updated successfully! Changes are live in Project Hub.');
+      } else {
+        savedProject = await projectService.createProject(payload);
+        setFeedbackMsg('New project saved and published! Now opening in Full Frame view 🚀');
+      }
+
+      setIsModalOpen(false);
+      setIsFullFrameEditor(false);
+      await loadProjects();
+
+      if (autoOpenFullFrame && savedProject) {
+        setActiveFullFrameProject(savedProject);
+      }
+
+      setTimeout(() => setFeedbackMsg(''), 5000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to save project.');
+    } finally {
+      setSubmitting(false);
     }
-
-    setIsModalOpen(false);
-    setIsFullFrameEditor(false);
-    await loadProjects();
-
-    // Whenever admin inserts or updates a project, open it directly in full frame if requested
-    if (autoOpenFullFrame && savedProject) {
-      setActiveFullFrameProject(savedProject);
-    }
-
-    setTimeout(() => setFeedbackMsg(''), 5000);
   };
 
   const filtered = projects.filter((p) => {
@@ -226,6 +242,31 @@ const Projects = () => {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div
+          style={{
+            background: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid rgba(239, 68, 68, 0.4)',
+            color: '#f87171',
+            padding: '0.85rem 1.25rem',
+            borderRadius: 'var(--radius-md)',
+            marginBottom: '1.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <span>⚠️ {errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg('')}
+            style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '1rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {feedbackMsg && (
         <div
@@ -663,8 +704,8 @@ const Projects = () => {
                   <button type="button" className="btn-secondary" onClick={handlePreviewCurrentFullFrame}>
                     ⛶ Preview Frame
                   </button>
-                  <button type="submit" className="btn-primary">
-                    {editingProjectId ? 'Save Changes' : 'Save & Publish Project 🚀'}
+                  <button type="submit" className="btn-primary" disabled={submitting}>
+                    {submitting ? 'Saving...' : editingProjectId ? 'Save Changes' : 'Save & Publish Project 🚀'}
                   </button>
                 </div>
               </div>

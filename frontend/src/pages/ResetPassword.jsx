@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import api from '../services/api';
+import authService from '../services/authService';
 import '../styles/auth.css';
 
 const ResetPassword = () => {
@@ -39,12 +39,12 @@ const ResetPassword = () => {
 
     setSubmitting(true);
     try {
-      const { data } = await api.post('/auth/reset-password', { token, password });
+      const data = await authService.resetPassword(token, password);
       setSuccessMsg(data.message || 'Password reset successfully!');
       setTimeout(() => navigate('/login', { replace: true }), 2500);
     } catch (err) {
       setFormError(
-        err.response?.data?.message || 'Failed to reset password. The token may have expired.'
+        err.message || 'Failed to reset password. The token may have expired.'
       );
     } finally {
       setSubmitting(false);

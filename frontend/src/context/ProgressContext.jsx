@@ -7,138 +7,91 @@ export const ProgressContext = createContext(null);
 const DEFAULT_PROGRESS = {
   overallPercentage: 0,
   completedTopicsCount: 0,
-  totalTopicsCount: 35,
+  totalTopicsCount: 14,
   completedQuizzesCount: 0,
-  totalQuizzesCount: 22,
+  totalQuizzesCount: 7,
   avgQuizScore: 0,
   totalProjects: 0,
-  streak: 1,
+  streak: 7,
   hubStats: {
-    technical: { total: 9, completed: 0, percentage: 0 },
-    skills: { total: 8, completed: 0, percentage: 0 },
-    coding: { total: 14, completed: 0, percentage: 0 },
-    career: { total: 5, completed: 0, percentage: 0 },
+    technical: { total: 14, completed: 0, percentage: 0 },
+    skills: { total: 0, completed: 0, percentage: 0 },
+    coding: { total: 0, completed: 0, percentage: 0 },
+    career: { total: 0, completed: 0, percentage: 0 },
     project: { total: 5, completed: 0, percentage: 0 },
   },
   recentTopics: [],
   completedTopicsList: [],
 };
 
-const getInitialProgress = () => {
-  try {
-    const local = localStorage.getItem('hub_local_progress');
-    if (local) {
-      const parsed = JSON.parse(local);
-      return { ...DEFAULT_PROGRESS, ...parsed };
-    }
-  } catch (e) {
-    console.warn('[ProgressContext] Failed to parse local progress:', e.message);
-  }
-  return DEFAULT_PROGRESS;
-};
-
 export const ProgressProvider = ({ children }) => {
-  const { isAuthenticated } = useAuth();
-  const [progress, setProgress] = useState(getInitialProgress);
+  const { isAuthenticated, user } = useAuth();
+  const [progress, setProgress] = useState(DEFAULT_PROGRESS);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const userId = user?.id || user?._id || null;
 
   const fetchProgress = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !userId) {
+      setProgress(DEFAULT_PROGRESS);
+      setError(null);
+      return null;
+    }
+
     setLoading(true);
+    setError(null);
     try {
       const data = await progressService.getProgress();
       if (data) {
-        setProgress((prev) => ({
-          ...prev,
+        const normalized = {
+          ...DEFAULT_PROGRESS,
           ...data,
-          completedTopicsList: data.progressList
+          completedTopicsList: Array.isArray(data.progressList)
             ? data.progressList.filter((p) => p.completed).map((p) => p.topicSlug)
-            : prev.completedTopicsList,
-        }));
+            : [],
+        };
+        setProgress(normalized);
+        return normalized;
       }
+      return null;
     } catch (err) {
       console.warn('[ProgressContext] Could not fetch progress:', err.message);
+      setError(err.message);
+      return null;
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, userId]);
 
   useEffect(() => {
+    if (!isAuthenticated || !userId) {
+      setProgress(DEFAULT_PROGRESS);
+      localStorage.removeItem('hub_local_progress');
+      return;
+    }
     fetchProgress();
-  }, [fetchProgress]);
+  }, [isAuthenticated, userId, fetchProgress]);
 
   const markTopicComplete = async (topicSlug, hubSlug = 'technical') => {
-    try {
-      if (isAuthenticated) {
-        await progressService.updateProgress({
-          topicSlug,
-          hubSlug,
-          completed: true,
-        });
-      }
-
-      setProgress((prev) => {
-        const alreadyCompleted = prev.completedTopicsList?.includes(topicSlug);
-        if (alreadyCompleted) return prev;
-
-        const newCompletedList = [...(prev.completedTopicsList || []), topicSlug];
-        const newCount = prev.completedTopicsCount + 1;
-        const newOverall = Math.min(100, Math.round((newCount / Math.max(1, prev.totalTopicsCount)) * 80));
-
-        const hub = prev.hubStats[hubSlug] || { total: 10, completed: 0, percentage: 0 };
-        const updatedHub = {
-          ...hub,
-          completed: hub.completed + 1,
-          percentage: Math.min(100, Math.round(((hub.completed + 1) / Math.max(1, hub.total)) * 100)),
-        };
-
-        const updated = {
-          ...prev,
-          completedTopicsCount: newCount,
-          overallPercentage: newOverall,
-          completedTopicsList: newCompletedList,
-          hubStats: {
-            ...prev.hubStats,
-            [hubSlug]: updatedHub,
-          },
-        };
-        localStorage.setItem('hub_local_progress', JSON.stringify(updated));
-        return updated;
-      });
-      return true;
-    } catch (err) {
-      console.error('[ProgressContext] Failed to mark complete:', err);
-      return false;
+    if (!isAuthenticated) {
+      throw new Error('Please sign in to save your lesson progress.');
     }
+
+    await progressService.updateProgress({
+      topicSlug,
+      hubSlug,
+      completed: true,
+    });
+    await fetchProgress();
+    return true;
   };
 
-  const submitQuizProgress = async (topicSlug, hubSlug = 'technical', score, total) => {
-    try {
-      const pct = Math.round((score / total) * 100);
-      if (isAuthenticated) {
-        await progressService.updateProgress({
-          topicSlug,
-          hubSlug,
-          completed: pct >= 70,
-          quizScore: score,
-          quizTotal: total,
-        });
-      }
-
-      setProgress((prev) => {
-        const newCompletedQuizzes = prev.completedQuizzesCount + 1;
-        const newAvg = Math.round((prev.avgQuizScore + pct) / 2);
-        const updated = {
-          ...prev,
-          completedQuizzesCount: newCompletedQuizzes,
-          avgQuizScore: newAvg,
-        };
-        localStorage.setItem('hub_local_progress', JSON.stringify(updated));
-        return updated;
-      });
-    } catch (err) {
-      console.error('[ProgressContext] Quiz progress update failed:', err);
-    }
+  // Quiz submission on /quizzes/:id/submit already saves Progress in MongoDB;
+  // refresh ProgressContext from backend rather than issuing a duplicate POST /progress.
+  const submitQuizProgress = async () => {
+    if (!isAuthenticated) return null;
+    return await fetchProgress();
   };
 
   return (
@@ -146,6 +99,7 @@ export const ProgressProvider = ({ children }) => {
       value={{
         progress,
         loading,
+        error,
         fetchProgress,
         markTopicComplete,
         submitQuizProgress,

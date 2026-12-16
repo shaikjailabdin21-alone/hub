@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Project = require('../models/Project');
 
 const SAMPLE_PROJECT_TITLES = [
@@ -49,6 +50,12 @@ const getProjects = async (req, res) => {
 // @access  Public
 const getProjectById = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Project not found.',
+      });
+    }
     const project = await Project.findById(req.params.id).populate('user', 'name college branch');
     if (!project) {
       return res.status(404).json({
@@ -68,6 +75,32 @@ const getProjectById = async (req, res) => {
       message: 'Failed to fetch project details.',
     });
   }
+};
+
+const normalizeListField = (value, separator) => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    return value.split(separator).map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
+};
+
+const handleProjectWriteError = (res, error, fallbackMessage) => {
+  if (error.name === 'ValidationError') {
+    const details = Object.values(error.errors || {})
+      .map((err) => err.message)
+      .join('. ');
+    return res.status(400).json({
+      success: false,
+      message: details || 'Invalid project data provided.',
+    });
+  }
+  return res.status(500).json({
+    success: false,
+    message: fallbackMessage,
+  });
 };
 
 // @desc    Create a new project
@@ -100,19 +133,14 @@ const createProject = async (req, res) => {
       });
     }
 
-    const techArray = Array.isArray(technologies)
-      ? technologies
-      : (technologies ? technologies.split(',').map((t) => t.trim()).filter(Boolean) : []);
-
-    const featuresArray = Array.isArray(features)
-      ? features
-      : (features ? features.split('\n').map((f) => f.trim()).filter(Boolean) : []);
+    const techArray = normalizeListField(technologies, ',');
+    const featuresArray = normalizeListField(features, '\n');
 
     const project = await Project.create({
       user: req.user._id,
-      title: title.trim(),
+      title: String(title).trim(),
       problemStatement: problemStatement || '',
-      description: description.trim(),
+      description: String(description).trim(),
       category,
       technologies: techArray,
       role: role || 'Full Stack Developer',
@@ -136,10 +164,7 @@ const createProject = async (req, res) => {
     });
   } catch (error) {
     console.error('[CreateProject Error]:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to create project.',
-    });
+    return handleProjectWriteError(res, error, 'Failed to create project.');
   }
 };
 
@@ -148,6 +173,12 @@ const createProject = async (req, res) => {
 // @access  Private (Admin)
 const updateProject = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Project not found.',
+      });
+    }
     const project = await Project.findById(req.params.id);
 
     if (!project) {
@@ -198,15 +229,11 @@ const updateProject = async (req, res) => {
     if (outcome !== undefined) project.outcome = outcome;
 
     if (technologies !== undefined) {
-      project.technologies = Array.isArray(technologies)
-        ? technologies
-        : technologies.split(',').map((t) => t.trim()).filter(Boolean);
+      project.technologies = normalizeListField(technologies, ',');
     }
 
     if (features !== undefined) {
-      project.features = Array.isArray(features)
-        ? features
-        : features.split('\n').map((f) => f.trim()).filter(Boolean);
+      project.features = normalizeListField(features, '\n');
     }
 
     await project.save();
@@ -219,10 +246,7 @@ const updateProject = async (req, res) => {
     });
   } catch (error) {
     console.error('[UpdateProject Error]:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update project.',
-    });
+    return handleProjectWriteError(res, error, 'Failed to update project.');
   }
 };
 
@@ -231,6 +255,12 @@ const updateProject = async (req, res) => {
 // @access  Private (Admin)
 const deleteProject = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Project not found.',
+      });
+    }
     const project = await Project.findById(req.params.id);
 
     if (!project) {

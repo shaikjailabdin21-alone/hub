@@ -1,6 +1,14 @@
 const Quiz = require('../models/Quiz');
 const Progress = require('../models/Progress');
 const Topic = require('../models/Topic');
+const { getSlugVariants } = require('../config/topicAliases');
+
+const findQuizByIdOrSlug = (id) => {
+  if (/^[0-9a-fA-F]{24}$/.test(id)) {
+    return Quiz.findById(id);
+  }
+  return Quiz.findOne({ topicSlug: { $in: getSlugVariants(id) } });
+};
 
 // @desc    Get all quizzes (summary list)
 // @route   GET /api/quizzes
@@ -43,13 +51,7 @@ const getQuizzes = async (req, res) => {
 const getQuizById = async (req, res) => {
   try {
     const { id } = req.params;
-    let quiz;
-
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      quiz = await Quiz.findById(id);
-    } else {
-      quiz = await Quiz.findOne({ topicSlug: id.toLowerCase() });
-    }
+    const quiz = await findQuizByIdOrSlug(id);
 
     if (!quiz) {
       return res.status(404).json({
@@ -96,12 +98,7 @@ const submitQuiz = async (req, res) => {
     const { id } = req.params;
     const { answers } = req.body; // e.g. { "0": 1, "1": 3, ... } or array of selected indices
 
-    let quiz;
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      quiz = await Quiz.findById(id);
-    } else {
-      quiz = await Quiz.findOne({ topicSlug: id.toLowerCase() });
-    }
+    const quiz = await findQuizByIdOrSlug(id);
 
     if (!quiz) {
       return res.status(404).json({

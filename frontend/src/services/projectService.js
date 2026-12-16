@@ -1,5 +1,4 @@
-import api from './api';
-import { initialProjectsList } from '../data/projectData';
+import api, { extractErrorMessage } from './api';
 
 const SAMPLE_TITLES = [
   'Campus Pulse — Student Collaboration Hub',
@@ -17,120 +16,48 @@ const filterOutSamples = (list) => {
   );
 };
 
-const getStoredProjects = () => {
-  const stored = localStorage.getItem('hub_student_projects');
-  if (stored) {
-    try {
-      const parsed = JSON.parse(stored);
-      const cleaned = filterOutSamples(parsed);
-      let changed = false;
-      initialProjectsList.forEach((initProj) => {
-        const exists = cleaned.some(
-          (p) =>
-            p.title?.toLowerCase() === initProj.title.toLowerCase() ||
-            p._id === initProj._id
-        );
-        if (!exists) {
-          cleaned.push(initProj);
-          changed = true;
-        }
-      });
-      if (changed) {
-        localStorage.setItem('hub_student_projects', JSON.stringify(cleaned));
-      }
-      return cleaned;
-    } catch (e) {
-      return [...initialProjectsList];
-    }
-  }
-  localStorage.setItem('hub_student_projects', JSON.stringify(initialProjectsList));
-  return [...initialProjectsList];
-};
-
 export const getProjects = async (params = {}) => {
   try {
     const response = await api.get('/projects', { params });
-    if (response.data && Array.isArray(response.data.data)) {
-      const serverProjects = filterOutSamples(response.data.data);
-      if (serverProjects.length > 0) {
-        return serverProjects;
-      }
-      // If server returned 0, fallback to default initial projects
-      let list = getStoredProjects();
-      if (params.category && params.category !== 'All Categories') {
-        list = list.filter((p) => p.category === params.category);
-      }
-      return list;
-    }
-    return getStoredProjects();
+    return filterOutSamples(response.data?.data || []);
   } catch (error) {
-    console.warn('[ProjectService] Using local fallback projects:', error.message);
-    let list = getStoredProjects();
-    if (params.category && params.category !== 'All Categories') {
-      list = list.filter((p) => p.category === params.category);
-    }
-    return list;
+    throw new Error(extractErrorMessage(error, 'Failed to load projects.'));
   }
 };
 
 export const getProjectById = async (id) => {
   try {
-    const response = await api.get(`/projects/${id}`);
-    return response.data.data;
+    const response = await api.get(`/projects/${encodeURIComponent(id)}`);
+    return response.data?.data;
   } catch (error) {
-    const list = getStoredProjects();
-    const found = list.find((p) => p._id === id);
-    if (found) return found;
-    throw error;
+    throw new Error(extractErrorMessage(error, 'Failed to load project details.'));
   }
 };
 
 export const createProject = async (projectData) => {
   try {
     const response = await api.post('/projects', projectData);
-    return response.data.data;
+    return response.data?.data;
   } catch (error) {
-    console.warn('[ProjectService] Local project creation fallback:', error.message);
-    const list = getStoredProjects();
-    const newProj = {
-      ...projectData,
-      _id: 'proj-' + Date.now(),
-      createdAt: new Date().toISOString(),
-      user: { name: 'Student' },
-    };
-    list.unshift(newProj);
-    localStorage.setItem('hub_student_projects', JSON.stringify(list));
-    return newProj;
+    throw new Error(extractErrorMessage(error, 'Failed to create project.'));
   }
 };
 
 export const updateProject = async (id, projectData) => {
   try {
-    const response = await api.put(`/projects/${id}`, projectData);
-    return response.data.data;
+    const response = await api.put(`/projects/${encodeURIComponent(id)}`, projectData);
+    return response.data?.data;
   } catch (error) {
-    console.warn('[ProjectService] Local project update fallback:', error.message);
-    const list = getStoredProjects();
-    const index = list.findIndex((p) => p._id === id);
-    if (index !== -1) {
-      list[index] = { ...list[index], ...projectData, updatedAt: new Date().toISOString() };
-      localStorage.setItem('hub_student_projects', JSON.stringify(list));
-      return list[index];
-    }
-    throw error;
+    throw new Error(extractErrorMessage(error, 'Failed to update project.'));
   }
 };
 
 export const deleteProject = async (id) => {
   try {
-    const response = await api.delete(`/projects/${id}`);
+    const response = await api.delete(`/projects/${encodeURIComponent(id)}`);
     return response.data;
   } catch (error) {
-    console.warn('[ProjectService] Local project delete fallback:', error.message);
-    const list = getStoredProjects();
-    const filtered = list.filter((p) => p._id !== id);
-    localStorage.setItem('hub_student_projects', JSON.stringify(filtered));
-    return { success: true };
+    throw new Error(extractErrorMessage(error, 'Failed to delete project.'));
   }
 };
 

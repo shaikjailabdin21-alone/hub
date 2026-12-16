@@ -15,31 +15,67 @@ const { initWeeklyCron, stopWeeklyCron } = require('./services/schedulerService'
 const app = express();
 const PORT = process.env.PORT ? Number.parseInt(process.env.PORT, 10) : 5000;
 
+// Trust Render / reverse proxy headers for accurate protocol and IP detection
+app.set('trust proxy', 1);
+
 // Middlewares
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Dynamic CORS configuration allowing localhost Vite dev server and deployed client
-const allowedOrigins = [
-  process.env.CLIENT_URL || 'http://localhost:5173',
-  'https://jailuu.netlify.app',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'http://localhost:5175',
-  'http://127.0.0.1:3000',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:5174',
-  'http://127.0.0.1:5175',
-];
+// Dynamic CORS configuration allowing local Vite dev/preview and deployed frontends with credentials
+const parseOrigins = (val) =>
+  (val || '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
 
-app.use(
-  cors({
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
+const allowedOrigins = Array.from(
+  new Set([
+    ...parseOrigins(process.env.CLIENT_URL),
+    ...parseOrigins(process.env.CORS_ORIGINS),
+    ...parseOrigins(process.env.ALLOWED_ORIGINS),
+    'https://jailuu.netlify.app',
+    'https://hub-okzt.onrender.com',
+    'http://localhost:3000',
+    'http://localhost:4173',
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://localhost:5175',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:4173',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
+    'http://127.0.0.1:5175',
+  ])
 );
+
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true; // Non-browser tools, curl, health checks
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (allowedOrigins.includes(normalized)) return true;
+  if (/^https:\/\/[a-z0-9-]+(?:--[a-z0-9-]+)?\.netlify\.app$/i.test(normalized)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(normalized)) return true;
+  if (!isProductionEnv() && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/i.test(normalized)) return true;
+  return false;
+};
+
+const corsOptions = {
+  origin(origin, callback) {
+    if (isAllowedOrigin(origin)) {
+      return callback(null, true);
+    }
+    const corsError = new Error(`CORS policy blocked request from origin: ${origin}`);
+    corsError.statusCode = 403;
+    return callback(corsError);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // API Root summary
 app.get('/api', (req, res) => {
@@ -117,8 +153,15 @@ if (fs.existsSync(frontendBuildPath)) {
 app.use((err, req, res, next) => {
   console.error('[Unhandled Server Error]:', err.stack || err.message);
 
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-  const isProduction = process.env.NODE_ENV === 'production';
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid JSON payload in request body.',
+    });
+  }
+
+  const statusCode = err.statusCode || (res.statusCode === 200 ? 500 : res.statusCode);
+  const isProduction = isProductionEnv();
   res.status(statusCode).json({
     success: false,
     message: err.message || 'An unexpected server error occurred.',

@@ -1,5 +1,6 @@
 const Topic = require('../models/Topic');
 const Progress = require('../models/Progress');
+const { resolveTopicSlug, getSlugVariants } = require('../config/topicAliases');
 
 // @desc    Get all Topics (supports filter by hub, category, search)
 // @route   GET /api/topics
@@ -9,13 +10,28 @@ const getTopics = async (req, res) => {
     const { hub, category, difficulty, search } = req.query;
     const filter = {};
 
-    if (hub) {
+    if (hub && hub.toLowerCase() !== 'all') {
       filter.hubSlug = hub.toLowerCase();
     }
-    if (category) {
-      filter.category = category;
+    if (category && category !== 'All') {
+      if (category === 'DSA') {
+        filter.category = { $in: ['DSA', 'Data Structures & Algorithms'] };
+      } else if (category === 'AI & ML') {
+        filter.category = { $in: ['AI & ML', 'AI & Machine Learning'] };
+      } else if (category === 'Software Engineering') {
+        filter.category = {
+          $in: [
+            'Software Engineering',
+            'Programming Fundamentals',
+            'Cloud Computing',
+            'Cybersecurity',
+          ],
+        };
+      } else {
+        filter.category = category;
+      }
     }
-    if (difficulty) {
+    if (difficulty && difficulty !== 'All') {
       filter.difficulty = difficulty;
     }
     if (search) {
@@ -33,14 +49,16 @@ const getTopics = async (req, res) => {
     let topicsWithProgress = topics.map((t) => t.toObject());
     if (req.user) {
       const userProgress = await Progress.find({ user: req.user._id });
-      const completedMap = new Map();
+      const completedSet = new Set();
       userProgress.forEach((p) => {
-        completedMap.set(p.topicSlug, p.completed);
+        if (p.completed) {
+          getSlugVariants(p.topicSlug).forEach((v) => completedSet.add(v));
+        }
       });
 
       topicsWithProgress = topicsWithProgress.map((topic) => ({
         ...topic,
-        isCompleted: !!completedMap.get(topic.slug),
+        isCompleted: completedSet.has(topic.slug),
       }));
     }
 
@@ -69,7 +87,8 @@ const getTopicById = async (req, res) => {
     if (id.match(/^[0-9a-fA-F]{24}$/)) {
       topic = await Topic.findById(id);
     } else {
-      topic = await Topic.findOne({ slug: id.toLowerCase() });
+      const variants = getSlugVariants(id);
+      topic = await Topic.findOne({ slug: { $in: variants } });
     }
 
     if (!topic) {
@@ -85,7 +104,7 @@ const getTopicById = async (req, res) => {
     if (req.user) {
       const progress = await Progress.findOne({
         user: req.user._id,
-        topicSlug: topic.slug,
+        topicSlug: { $in: getSlugVariants(topic.slug) },
       });
       if (progress) {
         isCompleted = progress.completed;
@@ -97,6 +116,7 @@ const getTopicById = async (req, res) => {
       success: true,
       data: {
         ...topic.toObject(),
+        canonicalSlug: resolveTopicSlug(topic.slug),
         isCompleted,
         quizScore,
       },

@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../services/api';
+import authService from '../services/authService';
 import '../styles/auth.css';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [formError, setFormError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [devResetToken, setDevResetToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     setSuccessMsg('');
+    setDevResetToken('');
 
     if (!email.trim()) {
       setFormError('Please enter your email address.');
@@ -27,12 +29,15 @@ const ForgotPassword = () => {
 
     setSubmitting(true);
     try {
-      const { data } = await api.post('/auth/forgot-password', { email: email.trim() });
+      const data = await authService.forgotPassword(email.trim());
       setSuccessMsg(data.message || 'If an account with that email exists, a password reset link has been sent.');
+      if (data.resetToken) {
+        setDevResetToken(data.resetToken);
+      }
       setEmail('');
     } catch (err) {
       setFormError(
-        err.response?.data?.message || 'Something went wrong. Please try again.'
+        err.message || 'Something went wrong. Please try again.'
       );
     } finally {
       setSubmitting(false);
@@ -80,7 +85,19 @@ const ForgotPassword = () => {
         {successMsg && (
           <div className="auth-alert auth-alert-success">
             <span className="auth-alert-icon">✅</span>
-            <span>{successMsg}</span>
+            <div>
+              <span>{successMsg}</span>
+              {devResetToken && (
+                <div style={{ marginTop: '0.5rem' }}>
+                  <Link
+                    to={`/reset-password?token=${encodeURIComponent(devResetToken)}`}
+                    className="auth-footer-link"
+                  >
+                    Open Password Reset Page →
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         )}
 

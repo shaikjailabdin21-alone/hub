@@ -36,7 +36,7 @@ const AdminDashboard = () => {
       setStats(statsRes.data);
       setUsers(usersRes.data || []);
       setActivities(actRes.data || []);
-      setProjects(projRes.data || []);
+      setProjects(Array.isArray(projRes) ? projRes : projRes?.data || []);
     } catch (err) {
       console.error('[AdminDashboard Load Error]:', err);
       setError(err.response?.data?.message || err.message || 'Failed to load admin statistics.');
@@ -56,7 +56,7 @@ const AdminDashboard = () => {
       const res = await adminService.sendWeeklyReport();
       setDispatchStatus({ success: true, message: res.message || 'Weekly report dispatched to admin email successfully!' });
     } catch (err) {
-      setDispatchStatus({ success: false, message: err.response?.data?.message || 'Failed to dispatch report.' });
+      setDispatchStatus({ success: false, message: err.response?.data?.message || err.message || 'Failed to dispatch report.' });
     } finally {
       setDispatching(false);
       setTimeout(() => setDispatchStatus(null), 6000);

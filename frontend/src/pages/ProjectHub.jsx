@@ -16,6 +16,7 @@ const ProjectHub = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [alertNotice, setAlertNotice] = useState(
     location.state?.accessDenied
       ? '🔒 Access Restricted: The Project Management workspace is reserved for Administrators only. You can view all published projects below.'
@@ -52,6 +53,7 @@ const ProjectHub = () => {
       setProjects(data);
     } catch (err) {
       console.error(err);
+      setAlertNotice(err.message || 'Failed to load projects.');
     } finally {
       setLoading(false);
     }
@@ -113,14 +115,18 @@ const ProjectHub = () => {
   const handleDelete = async (id) => {
     if (!isAdmin) return;
     if (window.confirm('Are you sure you want to delete this project as Administrator?')) {
-      await projectService.deleteProject(id);
-      fetchProjects();
+      try {
+        await projectService.deleteProject(id);
+        await fetchProjects();
+      } catch (err) {
+        setAlertNotice(err.message || 'Failed to delete project.');
+      }
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || submitting) return;
     if (!formData.title || !formData.description) return;
 
     const payload = {
@@ -130,20 +136,26 @@ const ProjectHub = () => {
         : ['JavaScript', 'React'],
     };
 
-    let savedProject = null;
-    if (editingProjectId) {
-      savedProject = await projectService.updateProject(editingProjectId, payload);
-    } else {
-      savedProject = await projectService.createProject(payload);
-    }
+    setSubmitting(true);
+    try {
+      let savedProject = null;
+      if (editingProjectId) {
+        savedProject = await projectService.updateProject(editingProjectId, payload);
+      } else {
+        savedProject = await projectService.createProject(payload);
+      }
 
-    setIsModalOpen(false);
-    setIsFullFrameEditor(false);
-    await fetchProjects();
+      setIsModalOpen(false);
+      setIsFullFrameEditor(false);
+      await fetchProjects();
 
-    // Whenever admin inserts or updates a project, open it directly in full frame if requested
-    if (autoOpenFullFrame && savedProject) {
-      setActiveFullFrameProject(savedProject);
+      if (autoOpenFullFrame && savedProject) {
+        setActiveFullFrameProject(savedProject);
+      }
+    } catch (err) {
+      setAlertNotice(err.message || 'Failed to save project.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -735,8 +747,8 @@ const ProjectHub = () => {
                   <button type="button" className="btn-secondary" onClick={handlePreviewCurrentFullFrame}>
                     ⛶ Preview Frame
                   </button>
-                  <button type="submit" className="btn-primary">
-                    {editingProjectId ? 'Save Changes' : 'Save & Publish Project 🚀'}
+                  <button type="submit" className="btn-primary" disabled={submitting}>
+                    {submitting ? 'Saving...' : editingProjectId ? 'Save Changes' : 'Save & Publish Project 🚀'}
                   </button>
                 </div>
               </div>

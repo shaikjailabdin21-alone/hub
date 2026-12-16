@@ -13,13 +13,14 @@ const TechnicalHub = () => {
 
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
-  const [topics, setTopics] = useState(technicalTopics);
-  const [loading, setLoading] = useState(false);
+  const [topics, setTopics] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const { progress } = useProgress();
 
-  // Ensure full 14 topics are available and filtered according to category and search
-  useEffect(() => {
+  const loadTopics = () => {
     setLoading(true);
+    setError(null);
     topicService
       .getTopics({
         hub: 'technical',
@@ -27,54 +28,17 @@ const TechnicalHub = () => {
         search: searchQuery,
       })
       .then((data) => {
-        // If data returns fewer topics than local, make sure we filter local technicalTopics accurately
-        if (data && data.length > 0 && activeCategory === 'All' && !searchQuery) {
-          // If all are requested, prefer full dataset
-          setTopics(data.length >= technicalTopics.length ? data : technicalTopics);
-        } else if (data && data.length > 0) {
-          setTopics(data);
-        } else {
-          // Fallback filter on local 14 topics
-          let filtered = [...technicalTopics];
-          if (activeCategory !== 'All') {
-            if (activeCategory === 'DSA') {
-              filtered = filtered.filter(
-                (t) => t.category === 'DSA' || t.category === 'Data Structures & Algorithms'
-              );
-            } else if (activeCategory === 'AI & ML') {
-              filtered = filtered.filter(
-                (t) => t.category === 'AI & ML' || t.category === 'AI & Machine Learning'
-              );
-            } else if (activeCategory === 'Software Engineering') {
-              filtered = filtered.filter(
-                (t) =>
-                  t.category.includes('Software') ||
-                  t.category.includes('Programming') ||
-                  t.category.includes('Cloud') ||
-                  t.category.includes('Cybersecurity')
-              );
-            } else {
-              filtered = filtered.filter(
-                (t) => t.category && t.category.toLowerCase().includes(activeCategory.toLowerCase())
-              );
-            }
-          }
-          if (searchQuery) {
-            const q = searchQuery.toLowerCase();
-            filtered = filtered.filter(
-              (t) =>
-                t.title.toLowerCase().includes(q) ||
-                t.description.toLowerCase().includes(q) ||
-                (t.category && t.category.toLowerCase().includes(q))
-            );
-          }
-          setTopics(filtered);
-        }
+        setTopics(data || []);
       })
-      .catch(() => {
-        setTopics(technicalTopics);
+      .catch((err) => {
+        setError(err.message || 'Failed to load technical topics.');
+        setTopics([]);
       })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadTopics();
   }, [activeCategory, searchQuery]);
 
   const handleCategoryClick = (cat) => {
@@ -98,7 +62,10 @@ const TechnicalHub = () => {
   };
 
   const completedList = progress?.completedTopicsList || [];
-  const completedCount = completedList.length > 0 ? completedList.length : 2;
+  const completedCount =
+    completedList.length > 0
+      ? completedList.length
+      : topics.filter((t) => t.isCompleted).length;
 
   return (
     <div className="page-container technical-hub-page animate-fade-in">
@@ -173,6 +140,14 @@ const TechnicalHub = () => {
           <div className="spinner"></div>
           <p>Filtering curricula...</p>
         </div>
+      ) : error ? (
+        <div className="glass-card" style={{ padding: '3rem 2rem', textAlign: 'center', color: '#f87171' }}>
+          <h3>Unable to load Technical Hub topics</h3>
+          <p style={{ marginTop: '0.5rem' }}>{error}</p>
+          <button type="button" className="btn-secondary" onClick={loadTopics} style={{ marginTop: '1rem' }}>
+            Retry
+          </button>
+        </div>
       ) : topics.length === 0 ? (
         <div
           className="glass-card"
@@ -195,10 +170,12 @@ const TechnicalHub = () => {
       ) : (
         <div className="topics-grid">
           {topics.map((topic) => {
-            const isCompleted = completedList.includes(topic.slug || topic.id);
+            const isCompleted = Boolean(
+              topic.isCompleted || completedList.includes(topic.slug || topic.id)
+            );
             return (
               <TopicCard
-                key={topic.id || topic.slug}
+                key={topic._id || topic.id || topic.slug}
                 topic={{ ...topic, isCompleted }}
                 hubSlug="technical"
               />

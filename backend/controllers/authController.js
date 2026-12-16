@@ -4,13 +4,49 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Activity = require('../models/Activity');
 const { sendAdminNotification, ADMIN_EMAIL } = require('../services/emailService');
-const { getJwtSecret } = require('../config/env');
+const { getJwtSecret, isProductionEnv } = require('../config/env');
+
+const AUTH_COOKIE_NAME = 'hub_auth_token';
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 const generateToken = (id) => {
   return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
+
+const getAuthCookieOptions = (req) => {
+  const isSecure = Boolean(isProductionEnv() || req.secure || req.headers['x-forwarded-proto'] === 'https');
+  return {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: isSecure ? 'none' : 'lax',
+    maxAge: THIRTY_DAYS_MS,
+    path: '/',
+  };
+};
+
+const setAuthCookie = (res, req, token) => {
+  res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions(req));
+};
+
+const serializeUser = (user) => ({
+  id: user._id,
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  college: user.college,
+  branch: user.branch,
+  year: user.year,
+  semester: user.semester,
+  streak: user.streak,
+  role: user.role || 'student',
+  lastLogin: user.lastLogin,
+  lastActive: user.lastActive,
+  loginCount: user.loginCount,
+  modulesUsed: user.modulesUsed,
+  createdAt: user.createdAt,
+});
 
 // @desc    Register a new student
 // @route   POST /api/auth/register
@@ -125,26 +161,13 @@ const register = async (req, res) => {
     }).catch((e) => console.error('[Email Notification Error]:', e.message));
 
     const token = generateToken(user._id);
+    setAuthCookie(res, req, token);
 
     return res.status(201).json({
       success: true,
       message: 'Account successfully registered!',
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        college: user.college,
-        branch: user.branch,
-        year: user.year,
-        semester: user.semester,
-        streak: user.streak,
-        role: 'student',
-        lastLogin: user.lastLogin,
-        lastActive: user.lastActive,
-        loginCount: user.loginCount,
-        createdAt: user.createdAt,
-      },
+      user: serializeUser(user),
     });
   } catch (error) {
     console.error('[Register Error]:', error);
@@ -283,27 +306,13 @@ const login = async (req, res) => {
     }
 
     const token = generateToken(user._id);
+    setAuthCookie(res, req, token);
 
     return res.status(200).json({
       success: true,
       message: 'Successfully logged in!',
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        college: user.college,
-        branch: user.branch,
-        year: user.year,
-        semester: user.semester,
-        streak: user.streak,
-        role: user.role || 'student',
-        lastLogin: user.lastLogin,
-        lastActive: user.lastActive,
-        loginCount: user.loginCount,
-        modulesUsed: user.modulesUsed,
-        createdAt: user.createdAt,
-      },
+      user: serializeUser(user),
     });
   } catch (error) {
     console.error('[Login Error]:', error);
@@ -339,7 +348,7 @@ const getMe = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      user,
+      user: serializeUser(user),
     });
   } catch (error) {
     console.error('[GetMe Error]:', error);
@@ -348,6 +357,60 @@ const getMe = async (req, res) => {
       message: 'Failed to retrieve user profile.',
     });
   }
+};
+
+// @desc    Update current user's basic profile
+// @route   PUT /api/auth/profile
+// @access  Private
+const updateProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User profile not found.',
+      });
+    }
+
+    const { name, college, branch, year, semester } = req.body;
+    if (name && String(name).trim()) user.name = String(name).trim();
+    if (college !== undefined) user.college = String(college).trim();
+    if (branch !== undefined) user.branch = String(branch).trim();
+    if (year !== undefined) user.year = String(year).trim();
+    if (semester !== undefined) user.semester = String(semester).trim();
+    user.lastActive = new Date();
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully.',
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    console.error('[UpdateProfile Error]:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update profile.',
+    });
+  }
+};
+
+// @desc    Clear auth session cookie on logout
+// @route   POST /api/auth/logout
+// @access  Public
+const logout = (req, res) => {
+  const cookieOpts = getAuthCookieOptions(req);
+  res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: cookieOpts.httpOnly,
+    secure: cookieOpts.secure,
+    sameSite: cookieOpts.sameSite,
+    path: '/',
+  });
+  return res.status(200).json({
+    success: true,
+    message: 'Logged out successfully.',
+  });
 };
 
 // @desc    Forgot password – generate reset token
@@ -387,14 +450,16 @@ const forgotPassword = async (req, res) => {
 
     await user.save();
 
-    // Log the token for development (in production, send via email)
-    console.log(`[Auth] Password reset token for ${normalizedEmail}: ${resetToken}`);
+    // Log the token only in development (never leak reset tokens into production logs)
+    if (!isProductionEnv()) {
+      console.log(`[Auth] Password reset token for ${normalizedEmail}: ${resetToken}`);
+    }
 
     return res.status(200).json({
       success: true,
       message: 'If an account with that email exists, a password reset link has been sent.',
-      // Include resetToken in response for development/testing purposes
-      resetToken: process.env.NODE_ENV !== 'production' ? resetToken : undefined,
+      // Include resetToken in response for development/testing purposes only
+      resetToken: !isProductionEnv() ? resetToken : undefined,
     });
   } catch (error) {
     console.error('[ForgotPassword Error]:', error);
@@ -472,7 +537,9 @@ const resetPassword = async (req, res) => {
 module.exports = {
   register,
   login,
+  logout,
   getMe,
+  updateProfile,
   forgotPassword,
   resetPassword,
 };

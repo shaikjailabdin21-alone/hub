@@ -1,24 +1,40 @@
-import api from './api';
+import api, { extractErrorMessage } from './api';
 
 const adminService = {
   getStats: async () => {
-    const res = await api.get('/admin/stats');
-    return res.data;
+    try {
+      const res = await api.get('/admin/stats');
+      return res.data;
+    } catch (error) {
+      throw new Error(extractErrorMessage(error, 'Failed to fetch admin statistics.'));
+    }
   },
 
   getUsers: async () => {
-    const res = await api.get('/admin/users');
-    return res.data;
+    try {
+      const res = await api.get('/admin/users');
+      return res.data;
+    } catch (error) {
+      throw new Error(extractErrorMessage(error, 'Failed to fetch registered users.'));
+    }
   },
 
   getActivity: async (limit = 50) => {
-    const res = await api.get(`/admin/activity?limit=${limit}`);
-    return res.data;
+    try {
+      const res = await api.get(`/admin/activity?limit=${limit}`);
+      return res.data;
+    } catch (error) {
+      throw new Error(extractErrorMessage(error, 'Failed to fetch platform activity.'));
+    }
   },
 
   sendWeeklyReport: async () => {
-    const res = await api.post('/admin/send-weekly-report');
-    return res.data;
+    try {
+      const res = await api.post('/admin/send-weekly-report');
+      return res.data;
+    } catch (error) {
+      throw new Error(extractErrorMessage(error, 'Failed to dispatch weekly report.'));
+    }
   },
 };
 

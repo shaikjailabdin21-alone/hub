@@ -3,6 +3,7 @@ const Topic = require('../models/Topic');
 const Project = require('../models/Project');
 const Quiz = require('../models/Quiz');
 const User = require('../models/User');
+const { resolveTopicSlug } = require('../config/topicAliases');
 
 // @desc    Get complete progress summary for authenticated user
 // @route   GET /api/progress
@@ -116,17 +117,25 @@ const updateProgress = async (req, res) => {
       });
     }
 
+    const canonicalSlug = resolveTopicSlug(topicSlug);
+    const normalizedHub = hubSlug.toLowerCase();
+
+    const existing = await Progress.findOne({
+      user: userId,
+      topicSlug: canonicalSlug,
+    });
+
     const setFields = {
       user: userId,
-      hubSlug: hubSlug.toLowerCase(),
-      topicSlug: topicSlug.toLowerCase(),
+      hubSlug: normalizedHub,
+      topicSlug: canonicalSlug,
       updatedAt: new Date(),
     };
 
     if (completed !== undefined) {
-      setFields.completed = Boolean(completed);
-      if (completed) {
-        setFields.completedAt = new Date();
+      setFields.completed = Boolean(completed) || Boolean(existing?.completed);
+      if (setFields.completed) {
+        setFields.completedAt = existing?.completedAt || new Date();
       }
     }
 
@@ -135,19 +144,26 @@ const updateProgress = async (req, res) => {
     if (quizScore !== undefined && quizScore !== null) {
       const scoreNum = Number(quizScore);
       const totalNum = Number(quizTotal) || 100;
-      setFields.quizScore = scoreNum;
+      const calculatedPct =
+        totalNum > 0 && scoreNum <= totalNum
+          ? Math.round((scoreNum / totalNum) * 100)
+          : Math.min(100, Math.max(0, Math.round(scoreNum)));
+      const clampedPct = Math.min(100, Math.max(0, calculatedPct));
+      const bestScore =
+        existing && existing.quizScore !== null
+          ? Math.max(existing.quizScore, clampedPct)
+          : clampedPct;
+
+      setFields.quizScore = bestScore;
       if (quizTotal !== undefined && quizTotal !== null) {
         setFields.quizTotal = totalNum;
       }
-      const calculatedPct = totalNum > 0 && scoreNum <= totalNum
-        ? Math.round((scoreNum / totalNum) * 100)
-        : Math.min(100, Math.round(scoreNum));
-      setFields.percentage = Math.min(100, Math.max(0, calculatedPct));
+      setFields.percentage = bestScore;
       updateDoc.$inc = { attempts: 1 };
     }
 
     const updated = await Progress.findOneAndUpdate(
-      { user: userId, topicSlug: topicSlug.toLowerCase() },
+      { user: userId, topicSlug: canonicalSlug },
       updateDoc,
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );

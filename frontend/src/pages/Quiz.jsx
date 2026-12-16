@@ -12,19 +12,21 @@ const Quiz = () => {
   const [result, setResult] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [submitError, setSubmitError] = useState(null);
 
   const { submitQuizProgress } = useProgress();
 
   useEffect(() => {
     setLoading(true);
     setError(null);
+    setSubmitError(null);
     quizService
       .getQuizById(topicSlug)
       .then((data) => {
         setQuiz(data);
       })
       .catch((err) => {
-        setError('Quiz not found for this topic.');
+        setError(err.message || 'Quiz not found for this topic.');
       })
       .finally(() => setLoading(false));
   }, [topicSlug]);
@@ -40,12 +42,14 @@ const Quiz = () => {
   const handleSubmitQuiz = async () => {
     if (!quiz) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const evaluation = await quizService.submitQuiz(topicSlug, selectedAnswers);
       setResult(evaluation);
-      submitQuizProgress(topicSlug, quiz.hubSlug || 'technical', evaluation.score, evaluation.totalQuestions);
+      await submitQuizProgress();
     } catch (err) {
       console.error('Quiz submission error:', err);
+      setSubmitError(err.message || 'Failed to evaluate quiz submission.');
     } finally {
       setSubmitting(false);
     }
@@ -122,6 +126,22 @@ const Quiz = () => {
             </div>
 
             <h2 className="question-text">{currentQ.question}</h2>
+
+            {submitError && (
+              <div
+                style={{
+                  padding: '0.75rem 1rem',
+                  marginBottom: '1rem',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#f87171',
+                  fontSize: '0.9rem',
+                }}
+              >
+                ⚠️ {submitError}
+              </div>
+            )}
 
             <div className="options-grid">
               {currentQ.options.map((opt, optIdx) => {

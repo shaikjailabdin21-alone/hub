@@ -12,34 +12,53 @@ const Dashboard = () => {
   const { progress } = useProgress();
   const [hubs, setHubs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hubsError, setHubsError] = useState(null);
   const [careerInfo, setCareerInfo] = useState({
     selectedCareer: 'Software Developer',
-    roadmapProgress: 65,
+    roadmapProgress: 0,
     nextSkill: 'React.js',
-    projectsCompleted: 3,
-    interviewReadiness: 40,
+    projectsCompleted: 0,
+    interviewReadiness: 0,
   });
 
   useEffect(() => {
-    hubService.getHubs().then((data) => {
-      setHubs(data);
-      setLoading(false);
-    });
+    let mounted = true;
+    setHubsError(null);
+    hubService
+      .getHubs()
+      .then((data) => {
+        if (mounted) setHubs(data);
+      })
+      .catch((err) => {
+        if (mounted) setHubsError(err.message || 'Failed to load hubs.');
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
 
-    careerService.getProfile().then((data) => {
-      if (data) {
-        setCareerInfo({
-          selectedCareer: data.selectedCareer || 'Software Developer',
-          roadmapProgress: data.roadmapProgress || 65,
-          nextSkill: (data.completedSkills && data.completedSkills.includes('React.js') ? 'Node.js & Express' : 'React.js'),
-          projectsCompleted: data.projectsCompleted !== undefined ? data.projectsCompleted : 3,
-          interviewReadiness: data.careerReadiness || 40,
-        });
-      }
-    });
+    careerService
+      .getProfile()
+      .then((data) => {
+        if (mounted && data) {
+          setCareerInfo({
+            selectedCareer: data.selectedCareer || 'Software Developer',
+            roadmapProgress: data.roadmapProgress ?? 0,
+            nextSkill: (data.completedSkills && data.completedSkills.includes('React.js') ? 'Node.js & Express' : 'React.js'),
+            projectsCompleted: data.projectsCompleted ?? 0,
+            interviewReadiness: data.careerReadiness ?? 0,
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn('[Dashboard] Could not load career summary:', err.message);
+      });
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  const overallPct = progress?.overallPercentage || 68;
+  const overallPct = progress?.overallPercentage ?? 0;
 
   return (
     <div className="dashboard animate-fade-in">
@@ -101,7 +120,7 @@ const Dashboard = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-topics">📚</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.completedTopicsCount || 24}</span>
+            <span className="stat-val">{progress?.completedTopicsCount ?? 0}</span>
             <span className="stat-label">Topics Completed</span>
           </div>
         </div>
@@ -109,7 +128,7 @@ const Dashboard = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-quizzes">🎯</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.completedQuizzesCount || 18}</span>
+            <span className="stat-val">{progress?.completedQuizzesCount ?? 0}</span>
             <span className="stat-label">Quizzes Passed</span>
           </div>
         </div>
@@ -117,7 +136,7 @@ const Dashboard = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-projects">🚀</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.totalProjects || 6}</span>
+            <span className="stat-val">{progress?.totalProjects ?? 0}</span>
             <span className="stat-label">Showcase Projects</span>
           </div>
         </div>
@@ -125,7 +144,7 @@ const Dashboard = () => {
         <div className="stat-card">
           <div className="stat-icon-wrapper stat-icon-streak">🔥</div>
           <div className="stat-info">
-            <span className="stat-val">{progress?.streak || 7} Days</span>
+            <span className="stat-val">{progress?.streak ?? 7} Days</span>
             <span className="stat-label">Active Learning Streak</span>
           </div>
         </div>
@@ -265,10 +284,29 @@ const Dashboard = () => {
             <div className="spinner"></div>
             <p>Loading Hubs...</p>
           </div>
+        ) : hubsError ? (
+          <div className="glass-card" style={{ padding: '2rem', textAlign: 'center', color: '#f87171' }}>
+            <p style={{ marginBottom: '0.75rem' }}>⚠️ {hubsError}</p>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setLoading(true);
+                setHubsError(null);
+                hubService
+                  .getHubs()
+                  .then((data) => setHubs(data))
+                  .catch((err) => setHubsError(err.message || 'Failed to load hubs.'))
+                  .finally(() => setLoading(false));
+              }}
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <div className="hubs-grid">
             {hubs.map((hub) => {
-              const hubPct = progress?.hubStats?.[hub.slug]?.percentage || 65;
+              const hubPct = progress?.hubStats?.[hub.slug]?.percentage ?? 0;
               return <HubCard key={hub._id || hub.slug} hub={hub} progress={hubPct} />;
             })}
           </div>
@@ -282,29 +320,50 @@ const Dashboard = () => {
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>🕒 Recently Studied Topics</h3>
           </div>
           <div className="recent-list">
-            <Link to="/topic/variables-and-data-types" className="recent-item">
-              <div>
-                <div className="recent-item-title">Variables & Data Types</div>
-                <div className="recent-item-cat">Programming Fundamentals</div>
-              </div>
-              <span className="topic-completed-indicator">✓ Completed</span>
-            </Link>
+            {progress?.recentTopics && progress.recentTopics.length > 0 ? (
+              progress.recentTopics.slice(0, 3).map((t) => {
+                const done = progress?.completedTopicsList?.includes(t.slug);
+                return (
+                  <Link key={t.slug} to={`/topic/${t.slug}`} className="recent-item">
+                    <div>
+                      <div className="recent-item-title">{t.title}</div>
+                      <div className="recent-item-cat">{t.category}</div>
+                    </div>
+                    {done ? (
+                      <span className="topic-completed-indicator">✓ Completed</span>
+                    ) : (
+                      <span style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 600 }}>In Progress</span>
+                    )}
+                  </Link>
+                );
+              })
+            ) : (
+              <>
+                <Link to="/topic/variables-and-data-types" className="recent-item">
+                  <div>
+                    <div className="recent-item-title">Variables & Data Types</div>
+                    <div className="recent-item-cat">Programming Fundamentals</div>
+                  </div>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 600 }}>Start →</span>
+                </Link>
 
-            <Link to="/topic/rest-apis-and-node" className="recent-item">
-              <div>
-                <div className="recent-item-title">Node.js, Express & REST APIs</div>
-                <div className="recent-item-cat">Web Development</div>
-              </div>
-              <span style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 600 }}>In Progress</span>
-            </Link>
+                <Link to="/topic/rest-apis-and-node" className="recent-item">
+                  <div>
+                    <div className="recent-item-title">Node.js, Express & REST APIs</div>
+                    <div className="recent-item-cat">Web Development</div>
+                  </div>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 600 }}>Start →</span>
+                </Link>
 
-            <Link to="/topic/arrays-and-dp-essentials" className="recent-item">
-              <div>
-                <div className="recent-item-title">Arrays & Dynamic Programming</div>
-                <div className="recent-item-cat">Data Structures & Algorithms</div>
-              </div>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Resume →</span>
-            </Link>
+                <Link to="/topic/arrays-and-dp-essentials" className="recent-item">
+                  <div>
+                    <div className="recent-item-title">Arrays & Dynamic Programming</div>
+                    <div className="recent-item-cat">Data Structures & Algorithms</div>
+                  </div>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Explore →</span>
+                </Link>
+              </>
+            )}
           </div>
         </div>
 

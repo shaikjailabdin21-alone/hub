@@ -53,6 +53,7 @@ const CareerHub = () => {
   const [completedInterviews, setCompletedInterviews] = useState(['tech-q-0', 'check-0', 'check-1']);
   const [savingStatus, setSavingStatus] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   // AI Recommendation State
   const [aiSuggestions, setAiSuggestions] = useState(null);
@@ -60,36 +61,41 @@ const CareerHub = () => {
 
   // Load persisted student career profile on mount
   useEffect(() => {
-    careerService.getProfile().then((data) => {
-      if (data) {
-        if (data.selectedCareer && careerRoadmapsData[data.selectedCareer]) {
-          setSelectedCareer(data.selectedCareer);
+    careerService
+      .getProfile()
+      .then((data) => {
+        if (data) {
+          if (data.selectedCareer && careerRoadmapsData[data.selectedCareer]) {
+            setSelectedCareer(data.selectedCareer);
+          }
+          setProfile((prev) => ({
+            ...prev,
+            education: data.education || prev.education,
+            branch: data.branch || prev.branch,
+            year: data.year || prev.year,
+            currentSkills: data.currentSkills || prev.currentSkills,
+            programmingLanguages: data.programmingLanguages || prev.programmingLanguages,
+            areasOfInterest: data.areasOfInterest || prev.areasOfInterest,
+            careerGoal: data.careerGoal || prev.careerGoal,
+            skillLevel: data.skillLevel || prev.skillLevel,
+            projectsCompleted: data.projectsCompleted !== undefined ? data.projectsCompleted : prev.projectsCompleted,
+            certifications: data.certifications || prev.certifications,
+            preferredTechnology: data.preferredTechnology || prev.preferredTechnology,
+          }));
+          if (data.completedSkills) setCompletedSkills(data.completedSkills);
+          if (data.projectProgress) setProjectStatuses(data.projectProgress);
+          if (data.interviewProgress) setCompletedInterviews(data.interviewProgress);
         }
-        setProfile((prev) => ({
-          ...prev,
-          education: data.education || prev.education,
-          branch: data.branch || prev.branch,
-          year: data.year || prev.year,
-          currentSkills: data.currentSkills || prev.currentSkills,
-          programmingLanguages: data.programmingLanguages || prev.programmingLanguages,
-          areasOfInterest: data.areasOfInterest || prev.areasOfInterest,
-          careerGoal: data.careerGoal || prev.careerGoal,
-          skillLevel: data.skillLevel || prev.skillLevel,
-          projectsCompleted: data.projectsCompleted !== undefined ? data.projectsCompleted : prev.projectsCompleted,
-          certifications: data.certifications || prev.certifications,
-          preferredTechnology: data.preferredTechnology || prev.preferredTechnology,
-        }));
-        if (data.completedSkills) setCompletedSkills(data.completedSkills);
-        if (data.projectProgress) setProjectStatuses(data.projectProgress);
-        if (data.interviewProgress) setCompletedInterviews(data.interviewProgress);
-      }
-    });
+      })
+      .catch((err) => {
+        setSaveError(err.message || 'Could not sync career profile from server.');
+      });
 
     // Telemetry tracking
     activityService.track('Career Hub', 'career_view', { career: selectedCareer });
   }, []);
 
-  // Sync to backend & local storage whenever key progress changes
+  // Sync to backend whenever key progress changes
   const persistChanges = async (newCareer, newSkills, newProjects, newInterviews, newProfile) => {
     const c = newCareer || selectedCareer;
     const s = newSkills || completedSkills;
@@ -97,7 +103,6 @@ const CareerHub = () => {
     const i = newInterviews || completedInterviews;
     const prof = newProfile || profile;
 
-    // Calculate updated metrics
     const currentCareerData = careerRoadmapsData[c] || careerRoadmapsData['Software Developer'];
     const totalRequired = currentCareerData.requiredSkills?.length || 10;
     const matched = s.filter((sk) => currentCareerData.requiredSkills.includes(sk)).length;
@@ -108,17 +113,25 @@ const CareerHub = () => {
     const roadmapPct = Math.min(100, Math.round((readiness * 0.6) + ((completedCount / Math.max(1, totalProjects)) * 40)));
 
     setSavingStatus(true);
-    await careerService.updateProfile({
-      selectedCareer: c,
-      ...prof,
-      completedSkills: s,
-      projectProgress: p,
-      interviewProgress: i,
-      careerReadiness: readiness,
-      roadmapProgress: roadmapPct,
-      projectsCompleted: completedCount,
-    });
-    setSavingStatus(false);
+    setSaveError('');
+    try {
+      await careerService.updateProfile({
+        selectedCareer: c,
+        ...prof,
+        completedSkills: s,
+        projectProgress: p,
+        interviewProgress: i,
+        careerReadiness: readiness,
+        roadmapProgress: roadmapPct,
+        projectsCompleted: completedCount,
+      });
+      return true;
+    } catch (err) {
+      setSaveError(err.message || 'Failed to sync career progress to database.');
+      return false;
+    } finally {
+      setSavingStatus(false);
+    }
   };
 
   // Get current career roadmap data
@@ -234,11 +247,13 @@ const CareerHub = () => {
     persistChanges(null, null, null, updated, null);
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    persistChanges(null, null, null, null, profile);
-    setSaveMessage('Career profile saved successfully!');
-    setTimeout(() => setSaveMessage(''), 3000);
+    const ok = await persistChanges(null, null, null, null, profile);
+    if (ok) {
+      setSaveMessage('Career profile saved successfully!');
+      setTimeout(() => setSaveMessage(''), 3000);
+    }
   };
 
   // Run AI Career Recommendation logic
@@ -284,6 +299,21 @@ const CareerHub = () => {
 
   return (
     <div className="career-hub-page animate-fade-in" style={{ padding: '1.5rem 2rem' }}>
+      {saveError && (
+        <div
+          style={{
+            padding: '0.85rem 1.25rem',
+            marginBottom: '1rem',
+            borderRadius: 'var(--radius-sm)',
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#f87171',
+            fontSize: '0.9rem',
+          }}
+        >
+          ⚠️ {saveError}
+        </div>
+      )}
       {/* Hero Banner with High-Contrast Crystal-Clear Styling */}
       <section
         style={{
