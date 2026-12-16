@@ -17,12 +17,34 @@ npm run dev
 
 ### Option B: Run Individually in Separate Terminals
 
+#### 0. Start Persistent MongoDB (Arch Linux)
+On Arch Linux, native `mongod` is not in the official `pacman` repositories. Use Docker (recommended) or install `mongodb-bin` from the AUR:
+
+- **Option 1: Docker (Recommended)**
+  ```bash
+  sudo systemctl enable --now docker
+  npm run db:up
+  ```
+- **Option 2: Native AUR Package**
+  ```bash
+  yay -S mongodb-bin
+  sudo systemctl enable --now mongodb
+  ```
+- **Migrate Legacy `.mongodb_data` (Optional, Non-Destructive)**
+  ```bash
+  npm run db:migrate
+  ```
+- **Verify MongoDB Connection**
+  ```bash
+  npm run db:test
+  ```
+
 #### 1. Start the Backend Server (Port 5000)
 ```bash
 npm run dev:backend
 # or: cd backend && npm run dev
 ```
-> The backend runs on `http://localhost:5000` with automated in-memory MongoDB and auto-seeding.
+> The backend runs on `http://localhost:5000`, connects to persistent MongoDB (`MONGODB_URI` in `backend/.env`), and runs idempotent seed verification.
 
 #### 2. Start the Frontend Dev Server (Port 5173 / 5174)
 ```bash

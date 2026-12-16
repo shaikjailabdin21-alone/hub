@@ -1,175 +1,88 @@
+const path = require('path');
 const bcrypt = require('bcryptjs');
 const Hub = require('./models/Hub');
 const Topic = require('./models/Topic');
 const Quiz = require('./models/Quiz');
 const User = require('./models/User');
 const Project = require('./models/Project');
+const Activity = require('./models/Activity');
+
+const ensureUser = async ({ email, plainPassword, ...fields }) => {
+  const normalizedEmail = email.toLowerCase().trim();
+  const existing = await User.findOne({ email: normalizedEmail });
+  if (existing) {
+    return { doc: existing, created: false };
+  }
+  const salt = await bcrypt.genSalt(10);
+  const hashedPassword = await bcrypt.hash(plainPassword, salt);
+  const created = await User.create({
+    ...fields,
+    email: normalizedEmail,
+    password: hashedPassword,
+  });
+  return { doc: created, created: true };
+};
 
 const seedData = async () => {
   try {
-    const hubCount = await Hub.countDocuments();
-    if (hubCount > 0) {
-      console.log('[Seed] Database already contains data. Verifying projects...');
-      const fullnessExists = await Project.findOne({ title: 'FullnessLabs' });
-      const existingUser = await User.findOne();
-      if (!fullnessExists && existingUser) {
-        await Project.create({
-          user: existingUser._id,
-          title: 'FullnessLabs',
-          problemStatement:
-            'Students and beginners often struggle to manage their learning activities, technical skills, career preparation, and projects in one organized platform. Information is usually scattered across different websites and applications, making it difficult to track learning progress, manage projects, and prepare for future career opportunities.',
-          description:
-            'FullnessLabs is a web-based learning and career management platform designed to bring learning, technical skills, career development, and project management into one centralized system. The platform provides users with an organized environment to manage their learning journey, explore technical skills, work on projects, and track their career development. It is built using React.js for the frontend, Node.js and Express.js for the backend, and MongoDB for data storage.',
-          category: 'Web Projects',
-          technologies: ['React.js', 'Node.js', 'Express.js', 'MongoDB'],
-          role: 'C.O',
-          githubUrl: 'https://github.com/chinnu554/',
-          demoUrl: 'https://fullnesslabs.netlify.app/',
-        });
-        console.log('[Seed] FullnessLabs project verified and seeded.');
-      }
+    let createdCounts = { users: 0, hubs: 0, topics: 0, quizzes: 0, projects: 0, activities: 0 };
 
-      const hub23Exists = await Project.findOne({ title: 'HUB23' });
-      if (!hub23Exists && existingUser) {
-        await Project.create({
-          user: existingUser._id,
-          title: 'HUB23',
-          problemStatement:
-            'Students and users face different challenges in managing their learning, skills, projects, tasks, career activities, and technical resources in one place. Using multiple platforms for different activities can make information difficult to organize and track. HUB23 is designed to provide a centralized digital hub that helps users organize and manage different activities through a single web platform.',
-          description:
-            'HUB23 is a centralized web platform designed to bring multiple useful activities and resources into one simple and organized environment. It helps users manage their learning, technical skills, projects, tasks, career development, and other digital activities from a single platform. The application uses React.js for the frontend, Node.js and Express.js for the backend, and MongoDB for database management. The goal of HUB23 is to provide a flexible and user-friendly platform that can be extended to solve different user and management problems.',
-          category: 'Web Projects',
-          technologies: ['React.js', 'Node.js', 'Express.js', 'MongoDB'],
-          role: 'Developer',
-          githubUrl: 'https://github.com/shaikjailabdin23-dot/',
-          demoUrl: 'https://hub23.lovable.app/',
-        });
-        console.log('[Seed] HUB23 project verified and seeded.');
-      }
-
-      const designatedAdmin = await User.findOne({ email: 'shaikjailabdin21@gmail.com' });
-      if (!designatedAdmin) {
-        const salt = await bcrypt.genSalt(10);
-        const adminPass = await bcrypt.hash(process.env.ADMIN_PASSWORD || 'admin123', salt);
-        await User.create({
-          name: 'Shaik Jailabdin',
-          email: 'shaikjailabdin21@gmail.com',
-          password: adminPass,
-          role: 'admin',
-          college: 'Hub Learning Administration',
-          branch: 'System Architecture & Engineering',
-          year: 'Faculty / Admin',
-          semester: 'Staff',
-          streak: 30,
-          loginCount: 5,
-          modulesUsed: ['Admin Dashboard', 'Project Hub', 'Technical Hub', 'Coding Hub'],
-        });
-        console.log('[Seed] Designated Admin verified and seeded: shaikjailabdin21@gmail.com');
-      }
-
-      const adminExists = await User.findOne({ email: 'admin@hub.edu' });
-      if (!adminExists) {
-        const salt = await bcrypt.genSalt(10);
-        const adminPassword = await bcrypt.hash('admin123', salt);
-        await User.create({
-          name: 'Platform Administrator',
-          email: 'admin@hub.edu',
-          password: adminPassword,
-          role: 'admin',
-          college: 'Hub Learning Administration',
-          branch: 'System Engineering',
-          year: 'Faculty / Admin',
-          semester: 'Staff',
-          streak: 30,
-          loginCount: 3,
-          modulesUsed: ['Admin Dashboard', 'Project Hub'],
-        });
-        console.log('[Seed] Admin user verified and seeded: admin@hub.edu');
-      }
-
-      // Seed initial real activities if Activity collection is empty
-      const Activity = require('./models/Activity');
-      const actCount = await Activity.countDocuments();
-      if (actCount === 0 && existingUser) {
-        await Activity.insertMany([
-          {
-            user: existingUser._id,
-            userName: existingUser.name,
-            userEmail: existingUser.email,
-            type: 'login',
-            module: 'Auth',
-            details: { loginCount: 1 },
-            createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
-          },
-          {
-            user: existingUser._id,
-            userName: existingUser.name,
-            userEmail: existingUser.email,
-            type: 'technical_hub',
-            module: 'Technical Hub',
-            details: { topic: 'Programming Fundamentals' },
-            createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-          },
-          {
-            user: existingUser._id,
-            userName: existingUser.name,
-            userEmail: existingUser.email,
-            type: 'coding_hub',
-            module: 'Coding Hub',
-            details: { problem: 'Two Sum', status: 'Accepted' },
-            createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
-          },
-          {
-            user: existingUser._id,
-            userName: existingUser.name,
-            userEmail: existingUser.email,
-            type: 'developer_tools',
-            module: 'Developer Tools',
-            details: { tool: 'VS Code' },
-            createdAt: new Date(Date.now() - 12 * 60 * 60 * 1000),
-          },
-          {
-            user: existingUser._id,
-            userName: existingUser.name,
-            userEmail: existingUser.email,
-            type: 'project_view',
-            module: 'Project Hub',
-            details: { projectTitle: 'HUB23' },
-            createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
-          },
-          {
-            user: existingUser._id,
-            userName: existingUser.name,
-            userEmail: existingUser.email,
-            type: 'career_hub',
-            module: 'Career Hub',
-            details: { selectedCareer: 'Software Developer' },
-            createdAt: new Date(Date.now() - 1 * 60 * 60 * 1000),
-          },
-        ]);
-        console.log('[Seed] Initial activity records seeded for analytics.');
-      }
-      return;
-    }
-
-    console.log('[Seed] Seeding initial Hub Learning Website data...');
-
-    // 1. Seed Demo User
-    const salt = await bcrypt.genSalt(10);
-    const demoPassword = await bcrypt.hash('password123', salt);
-    const demoUser = await User.create({
+    // 1. Ensure Demo Student & Admin Users exist without overwriting existing accounts
+    const demoRes = await ensureUser({
       name: 'Alex Johnson',
       email: 'student@hub.edu',
-      password: demoPassword,
+      plainPassword: 'password123',
       college: 'Global Institute of Technology',
       branch: 'Computer Science and Engineering',
       year: '3rd Year',
       semester: '6th Semester',
       streak: 7,
     });
-    console.log('[Seed] Created demo user: student@hub.edu / password123');
+    if (demoRes.created) {
+      createdCounts.users++;
+      console.log('[Seed] Created demo user: student@hub.edu');
+    }
 
-    // 2. Seed 5 Main Hubs
+    const designatedAdminEmail = (process.env.ADMIN_EMAIL || 'shaikjailabdin21@gmail.com').toLowerCase().trim();
+    const designatedAdminRes = await ensureUser({
+      name: 'Shaik Jailabdin',
+      email: designatedAdminEmail,
+      plainPassword: process.env.ADMIN_PASSWORD || 'admin123',
+      role: 'admin',
+      college: 'Hub Learning Administration',
+      branch: 'System Architecture & Engineering',
+      year: 'Faculty / Admin',
+      semester: 'Staff',
+      streak: 30,
+      loginCount: 5,
+      modulesUsed: ['Admin Dashboard', 'Project Hub', 'Technical Hub', 'Coding Hub'],
+    });
+    if (designatedAdminRes.created) {
+      createdCounts.users++;
+      console.log(`[Seed] Designated Admin verified and seeded: ${designatedAdminEmail}`);
+    }
+
+    const legacyAdminRes = await ensureUser({
+      name: 'Platform Administrator',
+      email: 'admin@hub.edu',
+      plainPassword: 'admin123',
+      role: 'admin',
+      college: 'Hub Learning Administration',
+      branch: 'System Engineering',
+      year: 'Faculty / Admin',
+      semester: 'Staff',
+      streak: 30,
+      loginCount: 3,
+      modulesUsed: ['Admin Dashboard', 'Project Hub'],
+    });
+    if (legacyAdminRes.created) {
+      createdCounts.users++;
+      console.log('[Seed] Admin user verified and seeded: admin@hub.edu');
+    }
+
+    const ownerUser = demoRes.doc || designatedAdminRes.doc || legacyAdminRes.doc || (await User.findOne());
+
+    // 2. Idempotently ensure the 5 Main Hubs exist
     const hubs = [
       {
         name: 'Technical Hub',
@@ -223,11 +136,15 @@ const seedData = async () => {
       },
     ];
 
-    const createdHubs = await Hub.insertMany(hubs);
     const hubMap = {};
-    createdHubs.forEach((h) => {
-      hubMap[h.slug] = h._id;
-    });
+    for (const hubData of hubs) {
+      let hubDoc = await Hub.findOne({ slug: hubData.slug });
+      if (!hubDoc) {
+        hubDoc = await Hub.create(hubData);
+        createdCounts.hubs++;
+      }
+      hubMap[hubDoc.slug] = hubDoc._id;
+    }
 
     // 3. Seed Comprehensive Technical Topics
     const topics = [
@@ -741,8 +658,21 @@ print(f"Predicted Score: {predicted[0]:.1f}") # Output: 105.0 (capped at 100)`,
       },
     ];
 
-    await Topic.insertMany(topics);
-    console.log(`[Seed] Seeded ${topics.length} rich curriculum topics.`);
+    const topicMap = {};
+    for (const topicData of topics) {
+      let topicDoc = await Topic.findOne({ slug: topicData.slug });
+      if (!topicDoc) {
+        topicDoc = await Topic.create({
+          ...topicData,
+          hub: hubMap[topicData.hubSlug] || topicData.hub,
+        });
+        createdCounts.topics++;
+      }
+      topicMap[topicDoc.slug] = topicDoc._id;
+    }
+    if (createdCounts.topics > 0) {
+      console.log(`[Seed] Seeded ${createdCounts.topics} rich curriculum topics.`);
+    }
 
     // 4. Seed Quizzes for the topics
     const quizzes = [
@@ -963,42 +893,130 @@ print(f"Predicted Score: {predicted[0]:.1f}") # Output: 105.0 (capped at 100)`,
       },
     ];
 
-    await Quiz.insertMany(quizzes);
-    console.log(`[Seed] Seeded ${quizzes.length} comprehensive topic quizzes.`);
+    for (const quizData of quizzes) {
+      const existingQuiz = await Quiz.findOne({ topicSlug: quizData.topicSlug });
+      if (!existingQuiz) {
+        await Quiz.create({
+          ...quizData,
+          topic: topicMap[quizData.topicSlug] || undefined,
+        });
+        createdCounts.quizzes++;
+      }
+    }
+    if (createdCounts.quizzes > 0) {
+      console.log(`[Seed] Seeded ${createdCounts.quizzes} topic quizzes.`);
+    }
 
-    // 5. Seed Flagship Projects: FullnessLabs & HUB23
-    await Project.deleteMany({});
-    await Project.create({
-      user: demoUser._id,
-      title: 'FullnessLabs',
-      problemStatement:
-        'Students and beginners often struggle to manage their learning activities, technical skills, career preparation, and projects in one organized platform. Information is usually scattered across different websites and applications, making it difficult to track learning progress, manage projects, and prepare for future career opportunities.',
-      description:
-        'FullnessLabs is a web-based learning and career management platform designed to bring learning, technical skills, career development, and project management into one centralized system. The platform provides users with an organized environment to manage their learning journey, explore technical skills, work on projects, and track their career development. It is built using React.js for the frontend, Node.js and Express.js for the backend, and MongoDB for data storage.',
-      category: 'Web Projects',
-      technologies: ['React.js', 'Node.js', 'Express.js', 'MongoDB'],
-      role: 'C.O',
-      githubUrl: 'https://github.com/chinnu554/',
-      demoUrl: 'https://fullnesslabs.netlify.app/',
-    });
+    // 5. Idempotently ensure Flagship Projects exist (never delete existing projects)
+    const flagshipProjects = [
+      {
+        title: 'FullnessLabs',
+        problemStatement:
+          'Students and beginners often struggle to manage their learning activities, technical skills, career preparation, and projects in one organized platform. Information is usually scattered across different websites and applications, making it difficult to track learning progress, manage projects, and prepare for future career opportunities.',
+        description:
+          'FullnessLabs is a web-based learning and career management platform designed to bring learning, technical skills, career development, and project management into one centralized system. The platform provides users with an organized environment to manage their learning journey, explore technical skills, work on projects, and track their career development. It is built using React.js for the frontend, Node.js and Express.js for the backend, and MongoDB for data storage.',
+        category: 'Web Projects',
+        technologies: ['React.js', 'Node.js', 'Express.js', 'MongoDB'],
+        role: 'C.O',
+        githubUrl: 'https://github.com/chinnu554/',
+        demoUrl: 'https://fullnesslabs.netlify.app/',
+      },
+      {
+        title: 'HUB23',
+        problemStatement:
+          'Students and users face different challenges in managing their learning, skills, projects, tasks, career activities, and technical resources in one place. Using multiple platforms for different activities can make information difficult to organize and track. HUB23 is designed to provide a centralized digital hub that helps users organize and manage different activities through a single web platform.',
+        description:
+          'HUB23 is a centralized web platform designed to bring multiple useful activities and resources into one simple and organized environment. It helps users manage their learning, technical skills, projects, tasks, career development, and other digital activities from a single platform. The application uses React.js for the frontend, Node.js and Express.js for the backend, and MongoDB for database management. The goal of HUB23 is to provide a flexible and user-friendly platform that can be extended to solve different user and management problems.',
+        category: 'Web Projects',
+        technologies: ['React.js', 'Node.js', 'Express.js', 'MongoDB'],
+        role: 'Developer',
+        githubUrl: 'https://github.com/shaikjailabdin23-dot/',
+        demoUrl: 'https://hub23.lovable.app/',
+      },
+    ];
 
-    await Project.create({
-      user: demoUser._id,
-      title: 'HUB23',
-      problemStatement:
-        'Students and users face different challenges in managing their learning, skills, projects, tasks, career activities, and technical resources in one place. Using multiple platforms for different activities can make information difficult to organize and track. HUB23 is designed to provide a centralized digital hub that helps users organize and manage different activities through a single web platform.',
-      description:
-        'HUB23 is a centralized web platform designed to bring multiple useful activities and resources into one simple and organized environment. It helps users manage their learning, technical skills, projects, tasks, career development, and other digital activities from a single platform. The application uses React.js for the frontend, Node.js and Express.js for the backend, and MongoDB for database management. The goal of HUB23 is to provide a flexible and user-friendly platform that can be extended to solve different user and management problems.',
-      category: 'Web Projects',
-      technologies: ['React.js', 'Node.js', 'Express.js', 'MongoDB'],
-      role: 'Developer',
-      githubUrl: 'https://github.com/shaikjailabdin23-dot/',
-      demoUrl: 'https://hub23.lovable.app/',
-    });
-    console.log('[Seed] FullnessLabs & HUB23 projects seeded successfully into Project Hub.');
-    console.log('[Seed] Seeding completed successfully!');
+    if (ownerUser) {
+      for (const projData of flagshipProjects) {
+        const exists = await Project.findOne({ title: projData.title });
+        if (!exists) {
+          await Project.create({ user: ownerUser._id, ...projData });
+          createdCounts.projects++;
+        }
+      }
+
+      // 6. Seed initial activity logs only if Activity collection is completely empty
+      const actCount = await Activity.countDocuments();
+      if (actCount === 0) {
+        await Activity.insertMany([
+          {
+            user: ownerUser._id,
+            userName: ownerUser.name,
+            userEmail: ownerUser.email,
+            type: 'login',
+            module: 'Auth',
+            details: { loginCount: 1 },
+            createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+          },
+          {
+            user: ownerUser._id,
+            userName: ownerUser.name,
+            userEmail: ownerUser.email,
+            type: 'technical_hub',
+            module: 'Technical Hub',
+            details: { topic: 'Programming Fundamentals' },
+            createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+          },
+          {
+            user: ownerUser._id,
+            userName: ownerUser.name,
+            userEmail: ownerUser.email,
+            type: 'coding_hub',
+            module: 'Coding Hub',
+            details: { problem: 'Two Sum', status: 'Accepted' },
+            createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
+          },
+          {
+            user: ownerUser._id,
+            userName: ownerUser.name,
+            userEmail: ownerUser.email,
+            type: 'developer_tools',
+            module: 'Developer Tools',
+            details: { tool: 'VS Code' },
+            createdAt: new Date(Date.now() - 12 * 60 * 60 * 1000),
+          },
+          {
+            user: ownerUser._id,
+            userName: ownerUser.name,
+            userEmail: ownerUser.email,
+            type: 'project_view',
+            module: 'Project Hub',
+            details: { projectTitle: 'HUB23' },
+            createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
+          },
+          {
+            user: ownerUser._id,
+            userName: ownerUser.name,
+            userEmail: ownerUser.email,
+            type: 'career_hub',
+            module: 'Career Hub',
+            details: { selectedCareer: 'Software Developer' },
+            createdAt: new Date(Date.now() - 1 * 60 * 60 * 1000),
+          },
+        ]);
+        createdCounts.activities = 6;
+      }
+    }
+
+    const totalInserted = Object.values(createdCounts).reduce((sum, n) => sum + n, 0);
+    if (totalInserted > 0) {
+      console.log(`[Seed] Seeded missing defaults: ${JSON.stringify(createdCounts)}`);
+    } else {
+      console.log('[Seed] Existing data preserved; all baseline records verified.');
+    }
+    console.log('[Seed] Seed data initialized.');
   } catch (error) {
-    console.error('[Seed Error]:', error);
+    console.error('[Seed Error]:', error.message);
+    throw error;
   }
 };
 
@@ -1006,20 +1024,18 @@ module.exports = seedData;
 
 // Allow direct CLI execution: node seed.js
 if (require.main === module) {
-  require('dotenv').config();
-  const mongoose = require('mongoose');
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/hub_learning';
-  mongoose.connect(uri)
+  require('dotenv').config({ path: path.join(__dirname, '.env') });
+  const { connectDB, disconnectDB } = require('./config/database');
+  connectDB()
+    .then(() => seedData())
+    .then(() => disconnectDB())
     .then(() => {
-      console.log('Connected for direct seeding...');
-      return seedData();
-    })
-    .then(() => {
-      console.log('Done!');
+      console.log('[Seed] Standalone seed run finished cleanly.');
       process.exit(0);
     })
-    .catch((err) => {
-      console.error(err);
+    .catch(async (err) => {
+      console.error('[Seed] Standalone seed failed:', err.message);
+      await disconnectDB().catch(() => {});
       process.exit(1);
     });
 }

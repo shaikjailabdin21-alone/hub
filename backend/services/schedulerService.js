@@ -56,12 +56,20 @@ const generateWeeklyStats = async () => {
   };
 };
 
+let weeklyCronTask = null;
+
 /**
- * Initialize weekly scheduled cron job (Runs every Monday at 09:00 AM)
+ * Initialize weekly scheduled cron job (Runs every Monday at 09:00 AM).
+ * Guarded so it registers only once even if called multiple times.
  */
 const initWeeklyCron = () => {
+  if (weeklyCronTask) {
+    console.log('[Scheduler] Weekly Admin Report Cron already initialized; skipping duplicate registration.');
+    return weeklyCronTask;
+  }
+
   // Cron format: minute hour day-of-month month day-of-week (1 = Monday)
-  cron.schedule('0 9 * * 1', async () => {
+  weeklyCronTask = cron.schedule('0 9 * * 1', async () => {
     console.log('[Scheduler] Executing scheduled weekly admin report job...');
     try {
       const stats = await generateWeeklyStats();
@@ -73,9 +81,22 @@ const initWeeklyCron = () => {
   });
 
   console.log('[Scheduler] Weekly Admin Report Cron initialized (Every Monday at 09:00 AM).');
+  return weeklyCronTask;
+};
+
+/**
+ * Stop weekly scheduled cron job cleanly on shutdown.
+ */
+const stopWeeklyCron = () => {
+  if (weeklyCronTask) {
+    weeklyCronTask.stop();
+    weeklyCronTask = null;
+    console.log('[Scheduler] Weekly Admin Report Cron stopped.');
+  }
 };
 
 module.exports = {
   initWeeklyCron,
+  stopWeeklyCron,
   generateWeeklyStats,
 };
