@@ -1,10 +1,4 @@
-@import './navbar.css';
-@import './sidebar.css';
-@import './dashboard.css';
-@import './hubs.css';
-@import './cards.css';
 @import './animations.css';
-@import './responsive.css';
 
 :root {
   /* Core Deep Blue & Obsidian Black SaaS Palette */

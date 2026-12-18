@@ -1,9 +1,33 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// Inline Vite's core render-blocking entry stylesheet into dist/index.html for zero CSS network blocking
+function inlineEntryCssPlugin() {
+  return {
+    name: 'inline-entry-css',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { bundle }) {
+        if (!bundle) return html;
+        return html.replace(
+          /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']\/?(assets\/[^"']+\.css)["'][^>]*>/gi,
+          (match, relPath) => {
+            const asset = bundle[relPath];
+            if (!asset || typeof asset.source !== 'string') return match;
+            const cssText = asset.source;
+            delete bundle[relPath];
+            return `<style>${cssText}</style>`;
+          }
+        );
+      },
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), inlineEntryCssPlugin()],
   build: {
     rollupOptions: {
       output: {

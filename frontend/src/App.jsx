@@ -1,16 +1,15 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ProgressProvider } from './context/ProgressContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { useAuth } from './hooks/useAuth';
-import Navbar from './components/Navbar';
-import Sidebar from './components/Sidebar';
-import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
+// Eagerly keep Login in the initial route so '/' -> '/login' never suffers a chunk waterfall
+import Login from './pages/Login';
 
-// Route-level code splitting so Login / initial shell never downloads unused hub data
-const Login = lazy(() => import('./pages/Login'));
+// Lazy-load the authenticated shell and internal routes to eliminate unused initial JS/CSS
+const MainLayout = lazy(() => import('./components/MainLayout'));
 const Register = lazy(() => import('./pages/Register'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
@@ -30,7 +29,6 @@ const Community = lazy(() => import('./pages/Community'));
 const Info = lazy(() => import('./pages/Info'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const DeveloperToolsPage = lazy(() => import('./pages/DeveloperToolsPage'));
-const FloatingAiChatbot = lazy(() => import('./components/FloatingAiChatbot'));
 
 function PageFallback() {
   return (
@@ -46,91 +44,6 @@ function PageFallback() {
     >
       <div className="spinner" />
       <p style={{ marginTop: '0.75rem', color: '#94a3b8', fontSize: '0.9rem' }}>Loading workspace...</p>
-    </div>
-  );
-}
-
-function LazyAiChatbot() {
-  const [mounted, setMounted] = useState(false);
-  const [openOnMount, setOpenOnMount] = useState(false);
-
-  useEffect(() => {
-    const handleOpenEvent = () => {
-      setOpenOnMount(true);
-      setMounted(true);
-    };
-    window.addEventListener('open-ai-chatbot', handleOpenEvent);
-    return () => window.removeEventListener('open-ai-chatbot', handleOpenEvent);
-  }, []);
-
-  if (mounted) {
-    return (
-      <Suspense fallback={null}>
-        <FloatingAiChatbot initialOpen={openOnMount} />
-      </Suspense>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        setOpenOnMount(true);
-        setMounted(true);
-      }}
-      aria-label="Open AI Career & Roadmap Advisor"
-      title="Chat with AI Career & Roadmap Advisor"
-      style={{
-        position: 'fixed',
-        bottom: '24px',
-        right: '24px',
-        width: '58px',
-        height: '58px',
-        borderRadius: '50%',
-        background: 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 50%, #00d4ff 100%)',
-        color: '#ffffff',
-        border: '2px solid rgba(255, 255, 255, 0.35)',
-        boxShadow: '0 8px 24px rgba(37, 99, 235, 0.4), 0 2px 6px rgba(15, 23, 42, 0.15)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        cursor: 'pointer',
-        zIndex: 1050,
-        fontSize: '1.5rem',
-      }}
-    >
-      ✨
-    </button>
-  );
-}
-
-// Main authenticated application shell with Sidebar, Navbar, Footer, and lazy AI Chatbot
-function MainLayout({ children }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  return (
-    <div className="app-container">
-      {/* Animated Black & Royal Blue Aurora Dynamic Background */}
-      <div className="aurora-ambient-container" aria-hidden="true">
-        <div className="aurora-beam aurora-beam-1" />
-        <div className="aurora-beam aurora-beam-2" />
-        <div className="aurora-beam aurora-beam-3" />
-        <div className="aurora-beam aurora-beam-4" />
-        <div className="aurora-cyber-grid" />
-        <div className="aurora-vignette" />
-      </div>
-
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-
-      <div className="main-content-wrapper">
-        <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
-        <main className="main-content">
-          {children}
-          <Footer />
-        </main>
-      </div>
-
-      <LazyAiChatbot />
     </div>
   );
 }
