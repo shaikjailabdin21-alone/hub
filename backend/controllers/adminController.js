@@ -14,72 +14,94 @@ const getAdminStats = async (req, res) => {
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    // 1. User Counts & Timeframes
-    const totalRegisteredUsers = await User.countDocuments();
-    const newUsersToday = await User.countDocuments({ createdAt: { $gte: oneDayAgo } });
-    const newUsersThisWeek = await User.countDocuments({ createdAt: { $gte: oneWeekAgo } });
-    const activeUsers = await User.countDocuments({ lastActive: { $gte: thirtyDaysAgo } });
-    const dailyUsers = await User.countDocuments({ lastActive: { $gte: oneDayAgo } });
-    const weeklyUsers = await User.countDocuments({ lastActive: { $gte: oneWeekAgo } });
-    const monthlyUsers = await User.countDocuments({ lastActive: { $gte: thirtyDaysAgo } });
-
-    // 2. Total Logins
-    const loginSum = await User.aggregate([
-      { $group: { _id: null, total: { $sum: '$loginCount' } } },
-    ]);
-    const totalLogins = loginSum[0]?.total || 0;
-
-    // 3. Module Usages (from real recorded Activity logs)
-    const technicalHubUsage = await Activity.countDocuments({ module: 'Technical Hub' });
-    const codingHubUsage = await Activity.countDocuments({ module: 'Coding Hub' });
-    const developerToolsUsage = await Activity.countDocuments({ module: 'Developer Tools' });
-    const projectViews = await Activity.countDocuments({ module: 'Project Hub' });
-    const careerHubUsage = await Activity.countDocuments({ module: 'Career Hub' });
-
-    // 4. Projects count
-    const totalProjects = await Project.countDocuments();
-
-    // 5. Activity breakdown for charts (Last 7 days daily counts)
-    const last7Days = [];
+    // Build exact 7-day boundaries for single-pass aggregation
+    const dayWindows = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
+      const d = new Date(now);
       d.setHours(0, 0, 0, 0);
       d.setDate(d.getDate() - i);
       const nextD = new Date(d);
       nextD.setDate(d.getDate() + 1);
-
-      const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-      const count = await Activity.countDocuments({
-        createdAt: { $gte: d, $lt: nextD },
-      });
-      const logins = await Activity.countDocuments({
-        type: 'login',
-        createdAt: { $gte: d, $lt: nextD },
-      });
-
-      last7Days.push({
-        date: dayLabel,
-        totalActivity: count,
-        logins,
+      dayWindows.push({
+        key: `day_${6 - i}`,
+        start: d,
+        end: nextD,
+        dateLabel: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
       });
     }
+
+    const dailyFacet = {};
+    dayWindows.forEach((w) => {
+      dailyFacet[w.key] = [
+        { $match: { createdAt: { $gte: w.start, $lt: w.end } } },
+        {
+          $group: {
+            _id: null,
+            totalActivity: { $sum: 1 },
+            logins: { $sum: { $cond: [{ $eq: ['$type', 'login'] }, 1, 0] } },
+          },
+        },
+      ];
+    });
+
+    const [[userAgg], [activityAgg], totalProjects] = await Promise.all([
+      User.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalRegisteredUsers: { $sum: 1 },
+            newUsersToday: { $sum: { $cond: [{ $gte: ['$createdAt', oneDayAgo] }, 1, 0] } },
+            newUsersThisWeek: { $sum: { $cond: [{ $gte: ['$createdAt', oneWeekAgo] }, 1, 0] } },
+            activeUsers: { $sum: { $cond: [{ $gte: ['$lastActive', thirtyDaysAgo] }, 1, 0] } },
+            dailyUsers: { $sum: { $cond: [{ $gte: ['$lastActive', oneDayAgo] }, 1, 0] } },
+            weeklyUsers: { $sum: { $cond: [{ $gte: ['$lastActive', oneWeekAgo] }, 1, 0] } },
+            totalLogins: { $sum: '$loginCount' },
+          },
+        },
+      ]),
+      Activity.aggregate([
+        {
+          $facet: {
+            byModule: [{ $group: { _id: '$module', count: { $sum: 1 } } }],
+            ...dailyFacet,
+          },
+        },
+      ]),
+      Project.estimatedDocumentCount(),
+    ]);
+
+    const moduleCountMap = new Map(
+      (activityAgg?.byModule || []).map((entry) => [entry._id, entry.count])
+    );
+
+    const last7Days = dayWindows.map((w) => {
+      const bucket = activityAgg?.[w.key]?.[0];
+      return {
+        date: w.dateLabel,
+        totalActivity: bucket?.totalActivity || 0,
+        logins: bucket?.logins || 0,
+      };
+    });
+
+    const u = userAgg || {};
+    const activeUsers = u.activeUsers || 0;
 
     return res.status(200).json({
       success: true,
       data: {
-        totalRegisteredUsers,
-        newUsersToday,
-        newUsersThisWeek,
+        totalRegisteredUsers: u.totalRegisteredUsers || 0,
+        newUsersToday: u.newUsersToday || 0,
+        newUsersThisWeek: u.newUsersThisWeek || 0,
         activeUsers,
-        totalLogins,
-        dailyUsers,
-        weeklyUsers,
-        monthlyUsers,
-        technicalHubUsage,
-        codingHubUsage,
-        developerToolsUsage,
-        projectViews,
-        careerHubUsage,
+        totalLogins: u.totalLogins || 0,
+        dailyUsers: u.dailyUsers || 0,
+        weeklyUsers: u.weeklyUsers || 0,
+        monthlyUsers: activeUsers,
+        technicalHubUsage: moduleCountMap.get('Technical Hub') || 0,
+        codingHubUsage: moduleCountMap.get('Coding Hub') || 0,
+        developerToolsUsage: moduleCountMap.get('Developer Tools') || 0,
+        projectViews: moduleCountMap.get('Project Hub') || 0,
+        careerHubUsage: moduleCountMap.get('Career Hub') || 0,
         totalProjects,
         chartData: last7Days,
       },
@@ -99,8 +121,9 @@ const getAdminStats = async (req, res) => {
 const getAdminUsers = async (req, res) => {
   try {
     const users = await User.find()
-      .select('-password')
-      .sort({ createdAt: -1 });
+      .select('-password -careerProfile -resetPasswordToken -resetPasswordExpire')
+      .sort({ createdAt: -1 })
+      .lean();
 
     return res.status(200).json({
       success: true,
@@ -125,7 +148,8 @@ const getAdminActivity = async (req, res) => {
     const activities = await Activity.find()
       .sort({ createdAt: -1 })
       .limit(limit)
-      .populate('user', 'name email branch role');
+      .populate('user', 'name email branch role')
+      .lean();
 
     return res.status(200).json({
       success: true,

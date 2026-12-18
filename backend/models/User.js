@@ -100,4 +100,8 @@ const UserSchema = new mongoose.Schema(
   }
 );
 
+UserSchema.index({ createdAt: -1 });
+UserSchema.index({ lastActive: -1 });
+UserSchema.index({ resetPasswordToken: 1 }, { sparse: true });
+
 module.exports = mongoose.model('User', UserSchema);

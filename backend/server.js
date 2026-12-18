@@ -7,18 +7,22 @@ dotenv.config({ path: path.join(__dirname, '.env') });
 
 const express = require('express');
 const cors = require('cors');
+const mongoose = require('mongoose');
 const { validateEnv, isProductionEnv } = require('./config/env');
 const { connectDB, disconnectDB, getDBStatus } = require('./config/database');
-const seedData = require('./seed');
-const { initWeeklyCron, stopWeeklyCron } = require('./services/schedulerService');
+const compressionMiddleware = require('./middleware/compressionMiddleware');
 
 const app = express();
 const PORT = process.env.PORT ? Number.parseInt(process.env.PORT, 10) : 5000;
 
+app.disable('x-powered-by');
+app.set('etag', 'weak');
+
 // Trust Render / reverse proxy headers for accurate protocol and IP detection
 app.set('trust proxy', 1);
 
-// Middlewares
+// Response compression + JSON body parsing
+app.use(compressionMiddleware);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -77,6 +81,15 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
+// Ultra-lightweight health/ping endpoints for Render probe & cold-wake checks (zero DB overhead)
+app.get(['/healthz', '/api/healthz', '/api/ping'], (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(200).json({
+    status: 'ok',
+    uptime: Math.round(process.uptime()),
+  });
+});
+
 // API Root summary
 app.get('/api', (req, res) => {
   res.status(200).json({
@@ -86,8 +99,9 @@ app.get('/api', (req, res) => {
   });
 });
 
-// Health Check
+// Health Check (includes active MongoDB state)
 app.get('/api/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const dbStatus = getDBStatus();
   res.status(dbStatus.connected ? 200 : 503).json({
     status: dbStatus.connected ? 'online' : 'degraded',
@@ -96,6 +110,31 @@ app.get('/api/health', (req, res) => {
     database: dbStatus.database,
     timestamp: new Date().toISOString(),
   });
+});
+
+let seedReady = false;
+let seedPromise = null;
+
+const runSeedInBackground = () => {
+  if (seedReady) return Promise.resolve();
+  if (seedPromise) return seedPromise;
+  const seedData = require('./seed');
+  seedPromise = seedData()
+    .then(() => {
+      seedReady = true;
+    })
+    .finally(() => {
+      if (!seedReady) seedPromise = null;
+    });
+  return seedPromise;
+};
+
+// Fast-path guard: blocks only during initial milliseconds if baseline seed is still finishing
+app.use('/api', (req, res, next) => {
+  if (seedReady) return next();
+  return runSeedInBackground()
+    .then(() => next())
+    .catch(next);
 });
 
 // Mount Routes
@@ -224,6 +263,17 @@ const listenWithFallback = () => {
  * Initialize database connection, idempotent seed, cron jobs, and HTTP server in strict order.
  * @returns {Promise<import('http').Server>}
  */
+const syncIndexesInBackground = () => {
+  if (!isProductionEnv()) return;
+  setImmediate(() => {
+    Promise.all(
+      mongoose.modelNames().map((name) => mongoose.model(name).createIndexes())
+    )
+      .then(() => console.log('[Database] Production indexes synchronized.'))
+      .catch((err) => console.warn('[Database] Background index sync warning:', err.message));
+  });
+};
+
 const startServer = async () => {
   if (serverInstance) return serverInstance;
   if (startupPromise) return startupPromise;
@@ -232,9 +282,22 @@ const startServer = async () => {
     try {
       validateEnv();
       await connectDB();
-      await seedData();
-      initWeeklyCron();
-      return await listenWithFallback();
+
+      // Kick off idempotent seed verification alongside HTTP port bind so health probes answer immediately
+      const pendingSeed = runSeedInBackground().catch((err) => {
+        console.error('[Seed] Startup seed failed:', err.message);
+      });
+
+      const server = await listenWithFallback();
+
+      setImmediate(() => {
+        const { initWeeklyCron } = require('./services/schedulerService');
+        initWeeklyCron();
+        syncIndexesInBackground();
+      });
+
+      await pendingSeed;
+      return server;
     } catch (err) {
       console.error(`[Server] Initialization failed: ${err.message}`);
       await disconnectDB().catch(() => {});
@@ -256,7 +319,10 @@ const handleExit = async (signal) => {
   isShuttingDown = true;
 
   console.log(`\n[Server] Received ${signal || 'shutdown'}. Shutting down cleanly...`);
-  stopWeeklyCron();
+  try {
+    const { stopWeeklyCron } = require('./services/schedulerService');
+    stopWeeklyCron();
+  } catch {}
 
   const forceTimer = setTimeout(() => {
     console.error('[Server] Forced exit after graceful shutdown timeout.');

@@ -9,10 +9,12 @@ import ProgressBar from '../components/ProgressBar';
 
 const Dashboard = () => {
   const { user, isAdmin } = useAuth();
-  const { progress } = useProgress();
+  const { progress, loading: progressLoading, error: progressError, fetchProgress } = useProgress();
   const [hubs, setHubs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [hubsError, setHubsError] = useState(null);
+  const [careerLoading, setCareerLoading] = useState(true);
+  const [careerError, setCareerError] = useState(null);
   const [careerInfo, setCareerInfo] = useState({
     selectedCareer: 'Software Developer',
     roadmapProgress: 0,
@@ -24,7 +26,9 @@ const Dashboard = () => {
   useEffect(() => {
     let mounted = true;
     setHubsError(null);
-    hubService
+    setCareerError(null);
+
+    const loadHubs = hubService
       .getHubs()
       .then((data) => {
         if (mounted) setHubs(data);
@@ -36,22 +40,30 @@ const Dashboard = () => {
         if (mounted) setLoading(false);
       });
 
-    careerService
+    const loadCareer = careerService
       .getProfile()
       .then((data) => {
         if (mounted && data) {
           setCareerInfo({
             selectedCareer: data.selectedCareer || 'Software Developer',
             roadmapProgress: data.roadmapProgress ?? 0,
-            nextSkill: (data.completedSkills && data.completedSkills.includes('React.js') ? 'Node.js & Express' : 'React.js'),
+            nextSkill:
+              data.completedSkills && data.completedSkills.includes('React.js')
+                ? 'Node.js & Express'
+                : 'React.js',
             projectsCompleted: data.projectsCompleted ?? 0,
             interviewReadiness: data.careerReadiness ?? 0,
           });
         }
       })
       .catch((err) => {
-        console.warn('[Dashboard] Could not load career summary:', err.message);
+        if (mounted) setCareerError(err.message || 'Could not sync career summary.');
+      })
+      .finally(() => {
+        if (mounted) setCareerLoading(false);
       });
+
+    Promise.allSettled([loadHubs, loadCareer]);
 
     return () => {
       mounted = false;
@@ -107,11 +119,28 @@ const Dashboard = () => {
         </div>
 
         <div className="hero-progress-summary">
-          <div className="hero-progress-val">{overallPct}%</div>
-          <div className="hero-progress-label">{isAdmin ? 'Platform Sync Rate' : 'Overall Completion'}</div>
+          <div className="hero-progress-val">{progressLoading ? '…' : `${overallPct}%`}</div>
+          <div className="hero-progress-label">
+            {isAdmin ? 'Platform Sync Rate' : progressLoading ? 'Syncing Progress...' : 'Overall Completion'}
+          </div>
           <div style={{ width: '100%', marginTop: '0.75rem' }}>
             <ProgressBar value={overallPct} height="6px" />
           </div>
+          {progressError && (
+            <button
+              type="button"
+              onClick={fetchProgress}
+              style={{
+                marginTop: '0.5rem',
+                fontSize: '0.75rem',
+                background: 'transparent',
+                color: '#f87171',
+                textDecoration: 'underline',
+              }}
+            >
+              Retry sync
+            </button>
+          )}
         </div>
       </section>
 
@@ -172,11 +201,16 @@ const Dashboard = () => {
               <span style={{ fontSize: '1.85rem' }}>🎯</span>
               <div>
                 <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--accent)', fontWeight: 800, letterSpacing: '0.6px' }}>
-                  STUDENT CAREER ROADMAP & READINESS
+                  STUDENT CAREER ROADMAP & READINESS {careerLoading ? '• SYNCING...' : ''}
                 </span>
                 <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0.15rem 0 0' }}>
                   Career: {careerInfo.selectedCareer}
                 </h2>
+                {careerError && (
+                  <p style={{ fontSize: '0.78rem', color: '#fbbf24', marginTop: '0.2rem' }}>
+                    ⚠️ {careerError}
+                  </p>
+                )}
               </div>
             </div>
             <span className="btn-primary" style={{ fontSize: '0.85rem', padding: '0.5rem 1.15rem' }}>

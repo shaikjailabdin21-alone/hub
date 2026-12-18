@@ -8,10 +8,23 @@
     <meta name="description" content="HUB Learning Website — The premier all-in-one educational platform for engineering and computer science students. Master Technical topics, Soft Skills, Coding, Career Preparation, and Real Projects." />
     <meta name="keywords" content="Hub Learning, Technical Hub, Coding Hub, Skills Hub, Career Hub, Project Hub, Computer Science, DSA, Web Development, Interview Preparation" />
     <title>HUB Learning Website | Empowering Future Engineers</title>
-    <!-- Google Fonts: Outfit, Inter, and Fira Code for syntax -->
+    <!-- Preconnect to backend API and Google Fonts without blocking initial render -->
+    <link rel="dns-prefetch" href="https://hub-okzt.onrender.com" />
+    <link rel="preconnect" href="https://hub-okzt.onrender.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body>
     <div id="root"></div>

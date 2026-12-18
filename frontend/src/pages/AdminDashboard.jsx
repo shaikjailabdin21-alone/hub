@@ -21,28 +21,47 @@ const AdminDashboard = () => {
   const [dispatching, setDispatching] = useState(false);
   const [activeFullFrameProject, setActiveFullFrameProject] = useState(null);
 
-  // Load real admin statistics and records
+  // Load admin sections in parallel so partial failures don't block other tabs
   const loadData = async () => {
     setLoading(true);
     setError(null);
-    try {
-      const [statsRes, usersRes, actRes, projRes] = await Promise.all([
-        adminService.getStats(),
-        adminService.getUsers(),
-        adminService.getActivity(50),
-        projectService.getProjects(),
-      ]);
+    const [statsRes, usersRes, actRes, projRes] = await Promise.allSettled([
+      adminService.getStats(),
+      adminService.getUsers(),
+      adminService.getActivity(50),
+      projectService.getProjects(),
+    ]);
 
-      setStats(statsRes.data);
-      setUsers(usersRes.data || []);
-      setActivities(actRes.data || []);
-      setProjects(Array.isArray(projRes) ? projRes : projRes?.data || []);
-    } catch (err) {
-      console.error('[AdminDashboard Load Error]:', err);
-      setError(err.response?.data?.message || err.message || 'Failed to load admin statistics.');
-    } finally {
-      setLoading(false);
+    const errors = [];
+    if (statsRes.status === 'fulfilled') {
+      setStats(statsRes.value.data);
+    } else {
+      errors.push(statsRes.reason?.message || 'Stats failed');
     }
+
+    if (usersRes.status === 'fulfilled') {
+      setUsers(usersRes.value.data || []);
+    } else {
+      errors.push(usersRes.reason?.message || 'Users failed');
+    }
+
+    if (actRes.status === 'fulfilled') {
+      setActivities(actRes.value.data || []);
+    } else {
+      errors.push(actRes.reason?.message || 'Activity failed');
+    }
+
+    if (projRes.status === 'fulfilled') {
+      const pVal = projRes.value;
+      setProjects(Array.isArray(pVal) ? pVal : pVal?.data || []);
+    } else {
+      errors.push(projRes.reason?.message || 'Projects failed');
+    }
+
+    if (errors.length > 0) {
+      setError(errors.join(' | '));
+    }
+    setLoading(false);
   };
 
   useEffect(() => {

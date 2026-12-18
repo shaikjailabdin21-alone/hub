@@ -100,4 +100,7 @@ const TopicSchema = new mongoose.Schema(
   }
 );
 
+TopicSchema.index({ hubSlug: 1, category: 1, title: 1 });
+TopicSchema.index({ category: 1, title: 1 });
+
 module.exports = mongoose.model('Topic', TopicSchema);

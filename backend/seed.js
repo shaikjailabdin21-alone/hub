@@ -7,80 +7,102 @@ const User = require('./models/User');
 const Project = require('./models/Project');
 const Activity = require('./models/Activity');
 
-const ensureUser = async ({ email, plainPassword, ...fields }) => {
+const buildUserDoc = async ({ email, plainPassword, ...fields }) => {
   const normalizedEmail = email.toLowerCase().trim();
-  const existing = await User.findOne({ email: normalizedEmail });
-  if (existing) {
-    return { doc: existing, created: false };
-  }
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(plainPassword, salt);
-  const created = await User.create({
+  return {
     ...fields,
     email: normalizedEmail,
     password: hashedPassword,
-  });
-  return { doc: created, created: true };
+  };
 };
 
 const seedData = async () => {
   try {
     let createdCounts = { users: 0, hubs: 0, topics: 0, quizzes: 0, projects: 0, activities: 0 };
 
-    // 1. Ensure Demo Student & Admin Users exist without overwriting existing accounts
-    const demoRes = await ensureUser({
-      name: 'Alex Johnson',
-      email: 'student@hub.edu',
-      plainPassword: 'password123',
-      college: 'Global Institute of Technology',
-      branch: 'Computer Science and Engineering',
-      year: '3rd Year',
-      semester: '6th Semester',
-      streak: 7,
-    });
-    if (demoRes.created) {
-      createdCounts.users++;
-      console.log('[Seed] Created demo user: student@hub.edu');
-    }
-
     const designatedAdminEmail = (process.env.ADMIN_EMAIL || 'shaikjailabdin21@gmail.com').toLowerCase().trim();
-    const designatedAdminRes = await ensureUser({
-      name: 'Shaik Jailabdin',
-      email: designatedAdminEmail,
-      plainPassword: process.env.ADMIN_PASSWORD || 'admin123',
-      role: 'admin',
-      college: 'Hub Learning Administration',
-      branch: 'System Architecture & Engineering',
-      year: 'Faculty / Admin',
-      semester: 'Staff',
-      streak: 30,
-      loginCount: 5,
-      modulesUsed: ['Admin Dashboard', 'Project Hub', 'Technical Hub', 'Coding Hub'],
-    });
-    if (designatedAdminRes.created) {
-      createdCounts.users++;
-      console.log(`[Seed] Designated Admin verified and seeded: ${designatedAdminEmail}`);
+    const desiredUsers = [
+      {
+        name: 'Alex Johnson',
+        email: 'student@hub.edu',
+        plainPassword: 'password123',
+        college: 'Global Institute of Technology',
+        branch: 'Computer Science and Engineering',
+        year: '3rd Year',
+        semester: '6th Semester',
+        streak: 7,
+      },
+      {
+        name: 'Shaik Jailabdin',
+        email: designatedAdminEmail,
+        plainPassword: process.env.ADMIN_PASSWORD || 'admin123',
+        role: 'admin',
+        college: 'Hub Learning Administration',
+        branch: 'System Architecture & Engineering',
+        year: 'Faculty / Admin',
+        semester: 'Staff',
+        streak: 30,
+        loginCount: 5,
+        modulesUsed: ['Admin Dashboard', 'Project Hub', 'Technical Hub', 'Coding Hub'],
+      },
+      {
+        name: 'Platform Administrator',
+        email: 'admin@hub.edu',
+        plainPassword: 'admin123',
+        role: 'admin',
+        college: 'Hub Learning Administration',
+        branch: 'System Engineering',
+        year: 'Faculty / Admin',
+        semester: 'Staff',
+        streak: 30,
+        loginCount: 3,
+        modulesUsed: ['Admin Dashboard', 'Project Hub'],
+      },
+    ];
+
+    const seedEmails = Array.from(new Set(desiredUsers.map((u) => u.email.toLowerCase().trim())));
+
+    // Single parallel snapshot across collections avoids ~35 sequential Atlas RTTs on cold start
+    const [existingUsers, existingHubs, existingTopics, existingQuizzes, existingProjects, actCount] =
+      await Promise.all([
+        User.find({ email: { $in: seedEmails } }).select('_id email name').lean(),
+        Hub.find().select('_id slug').lean(),
+        Topic.find().select('_id slug').lean(),
+        Quiz.find().select('_id topicSlug').lean(),
+        Project.find({ title: { $in: ['FullnessLabs', 'HUB23'] } }).select('_id title').lean(),
+        Activity.estimatedDocumentCount(),
+      ]);
+
+    const userByEmail = new Map(existingUsers.map((u) => [u.email, u]));
+    const missingUserSpecs = [];
+    const seenNewEmails = new Set();
+    for (const spec of desiredUsers) {
+      const em = spec.email.toLowerCase().trim();
+      if (!userByEmail.has(em) && !seenNewEmails.has(em)) {
+        seenNewEmails.add(em);
+        missingUserSpecs.push(spec);
+      }
     }
 
-    const legacyAdminRes = await ensureUser({
-      name: 'Platform Administrator',
-      email: 'admin@hub.edu',
-      plainPassword: 'admin123',
-      role: 'admin',
-      college: 'Hub Learning Administration',
-      branch: 'System Engineering',
-      year: 'Faculty / Admin',
-      semester: 'Staff',
-      streak: 30,
-      loginCount: 3,
-      modulesUsed: ['Admin Dashboard', 'Project Hub'],
-    });
-    if (legacyAdminRes.created) {
-      createdCounts.users++;
-      console.log('[Seed] Admin user verified and seeded: admin@hub.edu');
+    if (missingUserSpecs.length > 0) {
+      const hashedDocs = await Promise.all(missingUserSpecs.map((spec) => buildUserDoc(spec)));
+      const insertedUsers = await User.insertMany(hashedDocs);
+      createdCounts.users = insertedUsers.length;
+      insertedUsers.forEach((u) => {
+        userByEmail.set(u.email, u);
+        if (u.email === 'student@hub.edu') console.log('[Seed] Created demo user: student@hub.edu');
+        else if (u.email === designatedAdminEmail) console.log(`[Seed] Designated Admin verified and seeded: ${designatedAdminEmail}`);
+        else console.log(`[Seed] Admin user verified and seeded: ${u.email}`);
+      });
     }
 
-    const ownerUser = demoRes.doc || designatedAdminRes.doc || legacyAdminRes.doc || (await User.findOne());
+    const ownerUser =
+      userByEmail.get('student@hub.edu') ||
+      userByEmail.get(designatedAdminEmail) ||
+      userByEmail.get('admin@hub.edu') ||
+      (await User.findOne().select('_id name email').lean());
 
     // 2. Idempotently ensure the 5 Main Hubs exist
     const hubs = [
@@ -137,13 +159,16 @@ const seedData = async () => {
     ];
 
     const hubMap = {};
-    for (const hubData of hubs) {
-      let hubDoc = await Hub.findOne({ slug: hubData.slug });
-      if (!hubDoc) {
-        hubDoc = await Hub.create(hubData);
-        createdCounts.hubs++;
-      }
-      hubMap[hubDoc.slug] = hubDoc._id;
+    existingHubs.forEach((h) => {
+      hubMap[h.slug] = h._id;
+    });
+    const missingHubs = hubs.filter((h) => !hubMap[h.slug]);
+    if (missingHubs.length > 0) {
+      const insertedHubs = await Hub.insertMany(missingHubs);
+      insertedHubs.forEach((h) => {
+        hubMap[h.slug] = h._id;
+      });
+      createdCounts.hubs = insertedHubs.length;
     }
 
     // 3. Seed Comprehensive Technical Topics
@@ -835,18 +860,21 @@ print(f"Predicted Score: {predicted[0]:.1f}") # Output: 105.0 (capped at 100)`,
     ];
 
     const topicMap = {};
-    for (const topicData of topics) {
-      let topicDoc = await Topic.findOne({ slug: topicData.slug });
-      if (!topicDoc) {
-        topicDoc = await Topic.create({
-          ...topicData,
-          hub: hubMap[topicData.hubSlug] || topicData.hub,
-        });
-        createdCounts.topics++;
-      }
-      topicMap[topicDoc.slug] = topicDoc._id;
-    }
-    if (createdCounts.topics > 0) {
+    existingTopics.forEach((t) => {
+      topicMap[t.slug] = t._id;
+    });
+    const missingTopics = topics
+      .filter((topicData) => !topicMap[topicData.slug])
+      .map((topicData) => ({
+        ...topicData,
+        hub: hubMap[topicData.hubSlug] || topicData.hub,
+      }));
+    if (missingTopics.length > 0) {
+      const insertedTopics = await Topic.insertMany(missingTopics);
+      insertedTopics.forEach((t) => {
+        topicMap[t.slug] = t._id;
+      });
+      createdCounts.topics = insertedTopics.length;
       console.log(`[Seed] Seeded ${createdCounts.topics} rich curriculum topics.`);
     }
 
@@ -1069,17 +1097,16 @@ print(f"Predicted Score: {predicted[0]:.1f}") # Output: 105.0 (capped at 100)`,
       },
     ];
 
-    for (const quizData of quizzes) {
-      const existingQuiz = await Quiz.findOne({ topicSlug: quizData.topicSlug });
-      if (!existingQuiz) {
-        await Quiz.create({
-          ...quizData,
-          topic: topicMap[quizData.topicSlug] || undefined,
-        });
-        createdCounts.quizzes++;
-      }
-    }
-    if (createdCounts.quizzes > 0) {
+    const existingQuizSlugs = new Set(existingQuizzes.map((q) => q.topicSlug));
+    const missingQuizzes = quizzes
+      .filter((q) => !existingQuizSlugs.has(q.topicSlug))
+      .map((q) => ({
+        ...q,
+        topic: topicMap[q.topicSlug] || undefined,
+      }));
+    if (missingQuizzes.length > 0) {
+      const insertedQuizzes = await Quiz.insertMany(missingQuizzes);
+      createdCounts.quizzes = insertedQuizzes.length;
       console.log(`[Seed] Seeded ${createdCounts.quizzes} topic quizzes.`);
     }
 
@@ -1112,16 +1139,16 @@ print(f"Predicted Score: {predicted[0]:.1f}") # Output: 105.0 (capped at 100)`,
     ];
 
     if (ownerUser) {
-      for (const projData of flagshipProjects) {
-        const exists = await Project.findOne({ title: projData.title });
-        if (!exists) {
-          await Project.create({ user: ownerUser._id, ...projData });
-          createdCounts.projects++;
-        }
+      const existingProjectTitles = new Set(existingProjects.map((p) => p.title));
+      const missingProjects = flagshipProjects
+        .filter((p) => !existingProjectTitles.has(p.title))
+        .map((p) => ({ user: ownerUser._id, ...p }));
+      if (missingProjects.length > 0) {
+        const insertedProjects = await Project.insertMany(missingProjects);
+        createdCounts.projects = insertedProjects.length;
       }
 
       // 6. Seed initial activity logs only if Activity collection is completely empty
-      const actCount = await Activity.countDocuments();
       if (actCount === 0) {
         await Activity.insertMany([
           {

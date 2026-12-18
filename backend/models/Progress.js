@@ -46,7 +46,9 @@ const ProgressSchema = new mongoose.Schema(
   }
 );
 
-// Ensure unique entry per user per topic
+// Ensure unique entry per user per topic and speed up dashboard/recent lookups
 ProgressSchema.index({ user: 1, topicSlug: 1 }, { unique: true });
+ProgressSchema.index({ user: 1, updatedAt: -1 });
+ProgressSchema.index({ user: 1, hubSlug: 1 });
 
 module.exports = mongoose.model('Progress', ProgressSchema);

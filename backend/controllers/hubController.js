@@ -6,19 +6,18 @@ const Topic = require('../models/Topic');
 // @access  Public
 const getHubs = async (req, res) => {
   try {
-    const hubs = await Hub.find().sort({ createdAt: 1 });
+    const [hubs, topicCounts] = await Promise.all([
+      Hub.find().sort({ createdAt: 1 }).lean(),
+      Topic.aggregate([{ $group: { _id: '$hubSlug', count: { $sum: 1 } } }]),
+    ]);
 
-    // Dynamic topic counting
-    const hubsWithStats = await Promise.all(
-      hubs.map(async (hub) => {
-        const count = await Topic.countDocuments({ hubSlug: hub.slug });
-        return {
-          ...hub.toObject(),
-          topicsCount: count || hub.topicsCount,
-        };
-      })
-    );
+    const countMap = new Map(topicCounts.map((item) => [item._id, item.count]));
+    const hubsWithStats = hubs.map((hub) => ({
+      ...hub,
+      topicsCount: countMap.get(hub.slug) || hub.topicsCount,
+    }));
 
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
     return res.status(200).json({
       success: true,
       count: hubsWithStats.length,
@@ -39,13 +38,9 @@ const getHubs = async (req, res) => {
 const getHubById = async (req, res) => {
   try {
     const { id } = req.params;
-    let hub;
-
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      hub = await Hub.findById(id);
-    } else {
-      hub = await Hub.findOne({ slug: id.toLowerCase() });
-    }
+    const hub = id.match(/^[0-9a-fA-F]{24}$/)
+      ? await Hub.findById(id).lean()
+      : await Hub.findOne({ slug: id.toLowerCase() }).lean();
 
     if (!hub) {
       return res.status(404).json({
@@ -54,12 +49,15 @@ const getHubById = async (req, res) => {
       });
     }
 
-    const topics = await Topic.find({ hubSlug: hub.slug }).select('title slug category difficulty estimatedTime description');
+    const topics = await Topic.find({ hubSlug: hub.slug })
+      .select('title slug category difficulty estimatedTime description')
+      .lean();
 
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
     return res.status(200).json({
       success: true,
       data: {
-        ...hub.toObject(),
+        ...hub,
         topics,
         topicsCount: topics.length,
       },

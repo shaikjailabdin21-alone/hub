@@ -49,15 +49,18 @@ const protect = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, getJwtSecret());
-    req.user = await User.findById(decoded.id).select('-password');
+    const user = await User.findById(decoded.id)
+      .select('-password -careerProfile -resetPasswordToken -resetPasswordExpire')
+      .lean();
 
-    if (!req.user) {
+    if (!user) {
       return res.status(401).json({
         success: false,
         message: 'The user account associated with this token no longer exists.',
       });
     }
 
+    req.user = { ...user, id: String(user._id) };
     return next();
   } catch (error) {
     console.error('[AuthMiddleware] Token error:', error.message);
@@ -74,7 +77,10 @@ const optionalAuth = async (req, res, next) => {
   if (token) {
     try {
       const decoded = jwt.verify(token, getJwtSecret());
-      req.user = await User.findById(decoded.id).select('-password');
+      const user = await User.findById(decoded.id)
+        .select('-password -careerProfile -resetPasswordToken -resetPasswordExpire')
+        .lean();
+      req.user = user ? { ...user, id: String(user._id) } : null;
     } catch (err) {
       req.user = null;
     }

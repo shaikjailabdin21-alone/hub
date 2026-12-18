@@ -5,6 +5,7 @@ import { devToolCommands, devToolCommandCategories } from '../data/devToolComman
 import DeveloperToolCard from '../components/DeveloperToolCard';
 import ToolDetailsModal from '../components/ToolDetailsModal';
 import CommandCenter from '../components/CommandCenter';
+import '../styles/developerTools.css';
 import '../styles/commandCenter.css';
 
 const DeveloperToolsPage = () => {

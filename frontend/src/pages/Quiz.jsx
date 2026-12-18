@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import quizService from '../services/quizService';
 import { useProgress } from '../hooks/useProgress';
+import '../styles/quiz.css';
 
 const Quiz = () => {
   const { topicSlug } = useParams();

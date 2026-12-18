@@ -43,4 +43,4 @@ const TopicCard = ({ topic, hubSlug = 'technical' }) => {
   );
 };
 
-export default TopicCard;
+export default React.memo(TopicCard);

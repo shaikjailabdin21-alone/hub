@@ -613,3 +613,19 @@
     height: 60px;
   }
 }
+
+/* Reduce heavy GPU blur/backdrop-filter overhead on mobile viewports to improve Mobile LCP & TBT */
+@media (max-width: 768px) {
+  .auth-orb {
+    filter: blur(36px);
+    animation: none;
+  }
+  .auth-cyber-bg::before,
+  .auth-particle {
+    animation: none;
+  }
+  .auth-glass-card {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}

@@ -17,9 +17,9 @@ const CAREER_ROLES = [
   'UI/UX Designer',
 ];
 
-const FloatingAiChatbot = () => {
+const FloatingAiChatbot = ({ initialOpen = false }) => {
   const { user } = useAuth();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(initialOpen);
   const [selectedCareer, setSelectedCareer] = useState('Software Developer');
   const [inputMessage, setInputMessage] = useState('');
   const [isTyping, setIsTyping] = useState(false);

@@ -1,11 +1,17 @@
 import api, { extractErrorMessage } from './api';
 
+const SESSION_HINT_KEY = 'hub_session_hint';
+let pendingMePromise = null;
+
 export const register = async (userData) => {
   try {
     const response = await api.post('/auth/register', userData);
+    if (response.data && response.data.user) {
+      localStorage.setItem(SESSION_HINT_KEY, '1');
+      localStorage.setItem('hub_user_profile', JSON.stringify(response.data.user));
+    }
     if (response.data && response.data.token) {
       localStorage.setItem('hub_auth_token', response.data.token);
-      localStorage.setItem('hub_user_profile', JSON.stringify(response.data.user));
     }
     return response.data;
   } catch (error) {
@@ -16,9 +22,12 @@ export const register = async (userData) => {
 export const login = async (credentials) => {
   try {
     const response = await api.post('/auth/login', credentials);
+    if (response.data && response.data.user) {
+      localStorage.setItem(SESSION_HINT_KEY, '1');
+      localStorage.setItem('hub_user_profile', JSON.stringify(response.data.user));
+    }
     if (response.data && response.data.token) {
       localStorage.setItem('hub_auth_token', response.data.token);
-      localStorage.setItem('hub_user_profile', JSON.stringify(response.data.user));
     }
     return response.data;
   } catch (error) {
@@ -27,11 +36,20 @@ export const login = async (credentials) => {
 };
 
 export const getMe = async () => {
-  const response = await api.get('/auth/me');
-  if (response.data && response.data.user) {
-    localStorage.setItem('hub_user_profile', JSON.stringify(response.data.user));
-  }
-  return response.data;
+  if (pendingMePromise) return pendingMePromise;
+  pendingMePromise = api
+    .get('/auth/me')
+    .then((response) => {
+      if (response.data && response.data.user) {
+        localStorage.setItem(SESSION_HINT_KEY, '1');
+        localStorage.setItem('hub_user_profile', JSON.stringify(response.data.user));
+      }
+      return response.data;
+    })
+    .finally(() => {
+      pendingMePromise = null;
+    });
+  return pendingMePromise;
 };
 
 export const updateProfile = async (profileData) => {
@@ -65,11 +83,13 @@ export const resetPassword = async (token, password) => {
 };
 
 export const logout = () => {
+  pendingMePromise = null;
   localStorage.removeItem('hub_auth_token');
   localStorage.removeItem('hub_user_profile');
+  localStorage.removeItem(SESSION_HINT_KEY);
   localStorage.removeItem('hub_local_progress');
   localStorage.removeItem('hub_student_career_profile');
-  api.post('/auth/logout').catch(() => {});
+  api.post('/auth/logout', null, { timeout: 6000 }).catch(() => {});
 };
 
 export const getCurrentUser = () => {
@@ -87,7 +107,12 @@ export const isAdmin = () => {
 };
 
 export const getToken = () => {
-  return localStorage.getItem('hub_auth_token');
+  const tok = localStorage.getItem('hub_auth_token');
+  return tok && tok !== 'null' && tok !== 'undefined' ? tok : null;
+};
+
+export const hasSessionHint = () => {
+  return Boolean(getToken() || getCurrentUser() || localStorage.getItem(SESSION_HINT_KEY));
 };
 
 export default {
@@ -101,4 +126,5 @@ export default {
   getCurrentUser,
   isAdmin,
   getToken,
+  hasSessionHint,
 };

@@ -7,7 +7,7 @@ const { resolveTopicSlug, getSlugVariants } = require('../config/topicAliases');
 // @access  Public / Optional Auth
 const getTopics = async (req, res) => {
   try {
-    const { hub, category, difficulty, search } = req.query;
+    const { hub, category, difficulty, search, full } = req.query;
     const filter = {};
 
     if (hub && hub.toLowerCase() !== 'all') {
@@ -43,25 +43,35 @@ const getTopics = async (req, res) => {
       ];
     }
 
-    const topics = await Topic.find(filter).sort({ category: 1, title: 1 });
+    const topicQuery = Topic.find(filter).sort({ category: 1, title: 1 });
+    if (full !== 'true') {
+      topicQuery.select('title slug hub hubSlug category difficulty estimatedTime description relatedTopics');
+    }
 
-    // If user is authenticated, attach their completion status
-    let topicsWithProgress = topics.map((t) => t.toObject());
-    if (req.user) {
-      const userProgress = await Progress.find({ user: req.user._id });
+    const [topics, userProgress] = await Promise.all([
+      topicQuery.lean(),
+      req.user
+        ? Progress.find({ user: req.user._id, completed: true }).select('topicSlug').lean()
+        : Promise.resolve(null),
+    ]);
+
+    let topicsWithProgress = topics;
+    if (userProgress) {
       const completedSet = new Set();
       userProgress.forEach((p) => {
-        if (p.completed) {
-          getSlugVariants(p.topicSlug).forEach((v) => completedSet.add(v));
-        }
+        getSlugVariants(p.topicSlug).forEach((v) => completedSet.add(v));
       });
 
-      topicsWithProgress = topicsWithProgress.map((topic) => ({
+      topicsWithProgress = topics.map((topic) => ({
         ...topic,
         isCompleted: completedSet.has(topic.slug),
       }));
     }
 
+    res.set(
+      'Cache-Control',
+      req.user ? 'private, max-age=60' : 'public, max-age=180, stale-while-revalidate=60'
+    );
     return res.status(200).json({
       success: true,
       count: topicsWithProgress.length,
@@ -82,14 +92,21 @@ const getTopics = async (req, res) => {
 const getTopicById = async (req, res) => {
   try {
     const { id } = req.params;
-    let topic;
+    const isObjId = /^[0-9a-fA-F]{24}$/.test(id);
+    const topicPromise = isObjId
+      ? Topic.findById(id).lean()
+      : Topic.findOne({ slug: { $in: getSlugVariants(id) } }).lean();
 
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      topic = await Topic.findById(id);
-    } else {
-      const variants = getSlugVariants(id);
-      topic = await Topic.findOne({ slug: { $in: variants } });
-    }
+    const progressPromise = !isObjId && req.user
+      ? Progress.findOne({
+          user: req.user._id,
+          topicSlug: { $in: getSlugVariants(id) },
+        })
+          .select('completed quizScore')
+          .lean()
+      : Promise.resolve(null);
+
+    const [topic, prefetchedProgress] = await Promise.all([topicPromise, progressPromise]);
 
     if (!topic) {
       return res.status(404).json({
@@ -98,27 +115,23 @@ const getTopicById = async (req, res) => {
       });
     }
 
-    let isCompleted = false;
-    let quizScore = null;
-
-    if (req.user) {
-      const progress = await Progress.findOne({
+    let progress = prefetchedProgress;
+    if (isObjId && req.user) {
+      progress = await Progress.findOne({
         user: req.user._id,
         topicSlug: { $in: getSlugVariants(topic.slug) },
-      });
-      if (progress) {
-        isCompleted = progress.completed;
-        quizScore = progress.quizScore;
-      }
+      })
+        .select('completed quizScore')
+        .lean();
     }
 
     return res.status(200).json({
       success: true,
       data: {
-        ...topic.toObject(),
+        ...topic,
         canonicalSlug: resolveTopicSlug(topic.slug),
-        isCompleted,
-        quizScore,
+        isCompleted: Boolean(progress?.completed),
+        quizScore: progress?.quizScore ?? null,
       },
     });
   } catch (error) {

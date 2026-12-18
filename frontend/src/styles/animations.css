@@ -312,3 +312,26 @@
   background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 35%, rgba(1, 3, 10, 0.82) 100%);
 }
 
+/* Reduce GPU blur & continuous composite cost on mobile devices to speed up Mobile LCP */
+@media (max-width: 768px) {
+  .aurora-beam {
+    mix-blend-mode: normal;
+    animation: none !important;
+    will-change: auto;
+  }
+  .aurora-beam-1,
+  .aurora-beam-2,
+  .aurora-beam-3,
+  .aurora-beam-4 {
+    filter: blur(36px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-beam,
+  .animate-float,
+  .animate-pulse-glow {
+    animation: none !important;
+  }
+}
+

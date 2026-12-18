@@ -1,10 +1,29 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { technicalCategories, technicalTopics } from '../data/technicalData';
+import { technicalCategories, TECHNICAL_TOPICS_COUNT } from '../data/technicalMeta';
 import topicService from '../services/topicService';
 import TopicCard from '../components/TopicCard';
 import SearchBar from '../components/SearchBar';
 import { useProgress } from '../hooks/useProgress';
+
+const MATCHES_CATEGORY = (topicCategory, selectedCategory) => {
+  if (!selectedCategory || selectedCategory === 'All') return true;
+  if (selectedCategory === 'DSA') {
+    return topicCategory === 'DSA' || topicCategory === 'Data Structures & Algorithms';
+  }
+  if (selectedCategory === 'AI & ML') {
+    return topicCategory === 'AI & ML' || topicCategory === 'AI & Machine Learning';
+  }
+  if (selectedCategory === 'Software Engineering') {
+    return [
+      'Software Engineering',
+      'Programming Fundamentals',
+      'Cloud Computing',
+      'Cybersecurity',
+    ].includes(topicCategory);
+  }
+  return topicCategory === selectedCategory;
+};
 
 const TechnicalHub = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -13,59 +32,71 @@ const TechnicalHub = () => {
 
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
-  const [topics, setTopics] = useState([]);
+  const [allTopics, setAllTopics] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const { progress } = useProgress();
 
-  const loadTopics = () => {
+  const loadTopics = useCallback((forceRefresh = false) => {
     setLoading(true);
     setError(null);
     topicService
-      .getTopics({
-        hub: 'technical',
-        category: activeCategory,
-        search: searchQuery,
-      })
+      .getTopics({ hub: 'technical' }, forceRefresh)
       .then((data) => {
-        setTopics(data || []);
+        setAllTopics(data || []);
       })
       .catch((err) => {
         setError(err.message || 'Failed to load technical topics.');
-        setTopics([]);
+        setAllTopics([]);
       })
       .finally(() => setLoading(false));
-  };
+  }, []);
 
+  // Fetch Technical Hub topics once on mount and filter client-side for zero keystroke API spam
   useEffect(() => {
-    loadTopics();
-  }, [activeCategory, searchQuery]);
+    loadTopics(false);
+  }, [loadTopics]);
+
+  const topics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allTopics.filter((t) => {
+      if (!MATCHES_CATEGORY(t.category, activeCategory)) return false;
+      if (!q) return true;
+      return (
+        t.title?.toLowerCase().includes(q) ||
+        t.description?.toLowerCase().includes(q) ||
+        t.category?.toLowerCase().includes(q)
+      );
+    });
+  }, [allTopics, activeCategory, searchQuery]);
 
   const handleCategoryClick = (cat) => {
     setActiveCategory(cat);
+    const nextParams = new URLSearchParams(searchParams);
     if (cat === 'All') {
-      searchParams.delete('category');
+      nextParams.delete('category');
     } else {
-      searchParams.set('category', cat);
+      nextParams.set('category', cat);
     }
-    setSearchParams(searchParams);
+    setSearchParams(nextParams);
   };
 
   const handleSearchChange = (val) => {
     setSearchQuery(val);
+    const nextParams = new URLSearchParams(searchParams);
     if (val) {
-      searchParams.set('search', val);
+      nextParams.set('search', val);
     } else {
-      searchParams.delete('search');
+      nextParams.delete('search');
     }
-    setSearchParams(searchParams);
+    setSearchParams(nextParams);
   };
 
   const completedList = progress?.completedTopicsList || [];
   const completedCount =
     completedList.length > 0
       ? completedList.length
-      : topics.filter((t) => t.isCompleted).length;
+      : allTopics.filter((t) => t.isCompleted).length;
 
   return (
     <div className="page-container technical-hub-page animate-fade-in">
@@ -114,7 +145,7 @@ const TechnicalHub = () => {
           placeholder="Search technical topics, e.g. React, MongoDB, Arrays..."
         />
         <div className="results-count-pill">
-          Showing <strong>{topics.length}</strong> of {technicalTopics.length} modules
+          Showing <strong>{topics.length}</strong> of {allTopics.length || TECHNICAL_TOPICS_COUNT} modules
         </div>
       </section>
 
@@ -144,7 +175,7 @@ const TechnicalHub = () => {
         <div className="glass-card" style={{ padding: '3rem 2rem', textAlign: 'center', color: '#f87171' }}>
           <h3>Unable to load Technical Hub topics</h3>
           <p style={{ marginTop: '0.5rem' }}>{error}</p>
-          <button type="button" className="btn-secondary" onClick={loadTopics} style={{ marginTop: '1rem' }}>
+          <button type="button" className="btn-secondary" onClick={() => loadTopics(true)} style={{ marginTop: '1rem' }}>
             Retry
           </button>
         </div>

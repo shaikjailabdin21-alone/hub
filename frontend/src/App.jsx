@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ProgressProvider } from './context/ProgressContext';
@@ -9,31 +9,102 @@ import Sidebar from './components/Sidebar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
 
-// Auth Pages
-import Login from './pages/Login';
-import Register from './pages/Register';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
+// Route-level code splitting so Login / initial shell never downloads unused hub data
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 
-// Internal Website Pages
-import Dashboard from './pages/Dashboard';
-import TechnicalHub from './pages/TechnicalHub';
-import SkillsHub from './pages/SkillsHub';
-import CodingHub from './pages/CodingHub';
-import CareerHub from './pages/CareerHub';
-import ProjectHub from './pages/ProjectHub';
-import Topic from './pages/Topic';
-import Quiz from './pages/Quiz';
-import Projects from './pages/Projects';
-import Progress from './pages/Progress';
-import Help from './pages/Help';
-import Community from './pages/Community';
-import Info from './pages/Info';
-import AdminDashboard from './pages/AdminDashboard';
-import DeveloperToolsPage from './pages/DeveloperToolsPage';
-import FloatingAiChatbot from './components/FloatingAiChatbot';
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const TechnicalHub = lazy(() => import('./pages/TechnicalHub'));
+const SkillsHub = lazy(() => import('./pages/SkillsHub'));
+const CodingHub = lazy(() => import('./pages/CodingHub'));
+const CareerHub = lazy(() => import('./pages/CareerHub'));
+const ProjectHub = lazy(() => import('./pages/ProjectHub'));
+const Topic = lazy(() => import('./pages/Topic'));
+const Quiz = lazy(() => import('./pages/Quiz'));
+const Projects = lazy(() => import('./pages/Projects'));
+const Progress = lazy(() => import('./pages/Progress'));
+const Help = lazy(() => import('./pages/Help'));
+const Community = lazy(() => import('./pages/Community'));
+const Info = lazy(() => import('./pages/Info'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const DeveloperToolsPage = lazy(() => import('./pages/DeveloperToolsPage'));
+const FloatingAiChatbot = lazy(() => import('./components/FloatingAiChatbot'));
 
-// Main authenticated application shell with Sidebar, Navbar, Footer, and AI Chatbot
+function PageFallback() {
+  return (
+    <div
+      className="loading-container"
+      style={{
+        minHeight: '55vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div className="spinner" />
+      <p style={{ marginTop: '0.75rem', color: '#94a3b8', fontSize: '0.9rem' }}>Loading workspace...</p>
+    </div>
+  );
+}
+
+function LazyAiChatbot() {
+  const [mounted, setMounted] = useState(false);
+  const [openOnMount, setOpenOnMount] = useState(false);
+
+  useEffect(() => {
+    const handleOpenEvent = () => {
+      setOpenOnMount(true);
+      setMounted(true);
+    };
+    window.addEventListener('open-ai-chatbot', handleOpenEvent);
+    return () => window.removeEventListener('open-ai-chatbot', handleOpenEvent);
+  }, []);
+
+  if (mounted) {
+    return (
+      <Suspense fallback={null}>
+        <FloatingAiChatbot initialOpen={openOnMount} />
+      </Suspense>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setOpenOnMount(true);
+        setMounted(true);
+      }}
+      aria-label="Open AI Career & Roadmap Advisor"
+      title="Chat with AI Career & Roadmap Advisor"
+      style={{
+        position: 'fixed',
+        bottom: '24px',
+        right: '24px',
+        width: '58px',
+        height: '58px',
+        borderRadius: '50%',
+        background: 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 50%, #00d4ff 100%)',
+        color: '#ffffff',
+        border: '2px solid rgba(255, 255, 255, 0.35)',
+        boxShadow: '0 8px 24px rgba(37, 99, 235, 0.4), 0 2px 6px rgba(15, 23, 42, 0.15)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+        zIndex: 1050,
+        fontSize: '1.5rem',
+      }}
+    >
+      ✨
+    </button>
+  );
+}
+
+// Main authenticated application shell with Sidebar, Navbar, Footer, and lazy AI Chatbot
 function MainLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -59,36 +130,17 @@ function MainLayout({ children }) {
         </main>
       </div>
 
-      {/* Floating AI Career & Roadmap Advisor */}
-      <FloatingAiChatbot />
+      <LazyAiChatbot />
     </div>
   );
 }
 
 function AppRoutes() {
-  const { isAuthenticated, isAdmin, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <div
-        className="loading-container"
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: '#020617',
-        }}
-      >
-        <div className="spinner"></div>
-        <p style={{ marginTop: '1rem', color: '#94a3b8' }}>Verifying session...</p>
-      </div>
-    );
-  }
+  const { isAuthenticated, isAdmin } = useAuth();
 
   return (
-    <Routes>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
       {/* Entry Root: Always show Login page first when not authenticated; redirect to Admin or Student Dashboard when logged in */}
       <Route
         path="/"
@@ -312,7 +364,8 @@ function AppRoutes() {
         path="*"
         element={<Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />}
       />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }
 

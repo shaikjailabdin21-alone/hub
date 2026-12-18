@@ -1,10 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useProgress } from '../hooks/useProgress';
 import { useTheme } from '../context/ThemeContext';
-import { developerTools } from '../data/developerToolsData';
-import DeveloperToolsMegaMenu from './DeveloperToolsMegaMenu';
+
+const DEVELOPER_TOOLS_COUNT = 20;
+const DeveloperToolsMegaMenu = lazy(() => import('./DeveloperToolsMegaMenu'));
 
 const Navbar = ({ onToggleSidebar }) => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -12,13 +13,17 @@ const Navbar = ({ onToggleSidebar }) => {
   const { isDark, toggleTheme } = useTheme();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const [hasLoadedDevTools, setHasLoadedDevTools] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
 
   // Listen for custom open-developer-tools and state change events
   useEffect(() => {
-    const handleOpenDevTools = () => setDevToolsOpen(true);
+    const handleOpenDevTools = () => {
+      setHasLoadedDevTools(true);
+      setDevToolsOpen(true);
+    };
     const handleStateChange = (e) => setDevToolsOpen(Boolean(e.detail?.isOpen));
     window.addEventListener('open-developer-tools', handleOpenDevTools);
     window.addEventListener('dev-tools-state-change', handleStateChange);
@@ -88,14 +93,17 @@ const Navbar = ({ onToggleSidebar }) => {
             <button
               type="button"
               className={`nav-dev-tools-btn ${devToolsOpen ? 'active' : ''}`}
-              onClick={() => setDevToolsOpen((prev) => !prev)}
+              onClick={() => {
+                setHasLoadedDevTools(true);
+                setDevToolsOpen((prev) => !prev);
+              }}
               aria-expanded={devToolsOpen}
               aria-label="Toggle Developer Tools Menu"
-              title={`Developer Tools: ${developerTools.length} Essential Technologies`}
+              title={`Developer Tools: ${DEVELOPER_TOOLS_COUNT} Essential Technologies`}
             >
               <span className="dev-tools-icon">🛠️</span>
               <span className="dev-tools-label">Developer Tools</span>
-              <span className="dev-tools-badge">{developerTools.length}</span>
+              <span className="dev-tools-badge">{DEVELOPER_TOOLS_COUNT}</span>
               <span className="dev-tools-arrow">{devToolsOpen ? '▲' : '▼'}</span>
             </button>
           </div>
@@ -192,11 +200,15 @@ const Navbar = ({ onToggleSidebar }) => {
       </div>
     </header>
 
-    {/* Developer Tools Mega-Menu */}
-    <DeveloperToolsMegaMenu
-      isOpen={devToolsOpen}
-      onClose={() => setDevToolsOpen(false)}
-    />
+    {/* Lazy-loaded Developer Tools Mega-Menu */}
+    {(hasLoadedDevTools || devToolsOpen) && (
+      <Suspense fallback={null}>
+        <DeveloperToolsMegaMenu
+          isOpen={devToolsOpen}
+          onClose={() => setDevToolsOpen(false)}
+        />
+      </Suspense>
+    )}
   </>
 );
 };

@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect, useCallback } from 'react';
 import progressService from '../services/progressService';
+import { invalidateTopicsCache } from '../services/topicService';
 import { useAuth } from '../hooks/useAuth';
 
 export const ProgressContext = createContext(null);
@@ -83,6 +84,7 @@ export const ProgressProvider = ({ children }) => {
       hubSlug,
       completed: true,
     });
+    invalidateTopicsCache();
     await fetchProgress();
     return true;
   };
@@ -91,6 +93,7 @@ export const ProgressProvider = ({ children }) => {
   // refresh ProgressContext from backend rather than issuing a duplicate POST /progress.
   const submitQuizProgress = async () => {
     if (!isAuthenticated) return null;
+    invalidateTopicsCache();
     return await fetchProgress();
   };
 

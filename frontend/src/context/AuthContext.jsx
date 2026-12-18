@@ -5,8 +5,15 @@ export const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => authService.getCurrentUser());
-  const [token, setToken] = useState(() => authService.getToken());
-  const [loading, setLoading] = useState(true);
+  const [token, setToken] = useState(() => {
+    const storedTok = authService.getToken();
+    if (storedTok) return storedTok;
+    return authService.getCurrentUser() ? 'cookie-session' : null;
+  });
+  // Only block rendering while loading when a session hint exists without cached user profile
+  const [loading, setLoading] = useState(() =>
+    Boolean(authService.hasSessionHint() && !authService.getCurrentUser())
+  );
   const [error, setError] = useState(null);
 
   const clearSessionState = useCallback(() => {
@@ -17,22 +24,25 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let isMounted = true;
+    const hasHint = authService.hasSessionHint();
     const storedToken = authService.getToken();
 
-    // Always verify active session (token in localStorage or HttpOnly cookie)
+    // Anonymous visitors without a session hint render immediately without hitting sleeping backend
+    if (!hasHint) {
+      setLoading(false);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    // Verify existing session asynchronously without blocking initial shell or login UI
     authService
       .getMe()
       .then((res) => {
         if (!isMounted) return;
         if (res && res.user) {
           setUser(res.user);
-          if (storedToken) {
-            setToken(storedToken);
-          } else {
-            // Authenticated via HttpOnly cookie without localStorage token
-            setToken('cookie-session');
-          }
-          localStorage.setItem('hub_user_profile', JSON.stringify(res.user));
+          setToken(storedToken || 'cookie-session');
         }
       })
       .catch((err) => {
@@ -41,6 +51,7 @@ export const AuthProvider = ({ children }) => {
         if (status === 401 || status === 403) {
           localStorage.removeItem('hub_auth_token');
           localStorage.removeItem('hub_user_profile');
+          localStorage.removeItem('hub_session_hint');
           setUser(null);
           setToken(null);
         } else if (storedToken) {
@@ -67,36 +78,32 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (email, password) => {
-    setLoading(true);
     setError(null);
     try {
       const data = await authService.login({ email, password });
       setUser(data.user);
       setToken(data.token || 'cookie-session');
+      setLoading(false);
       return data;
     } catch (err) {
       const msg = err.message || 'Login failed. Please check your credentials.';
       setError(msg);
       throw new Error(msg);
-    } finally {
-      setLoading(false);
     }
   };
 
   const register = async (userData) => {
-    setLoading(true);
     setError(null);
     try {
       const data = await authService.register(userData);
       setUser(data.user);
       setToken(data.token || 'cookie-session');
+      setLoading(false);
       return data;
     } catch (err) {
       const msg = err.message || 'Registration failed. Please check all fields.';
       setError(msg);
       throw new Error(msg);
-    } finally {
-      setLoading(false);
     }
   };
 

@@ -86,4 +86,7 @@ const ProjectSchema = new mongoose.Schema(
   }
 );
 
+ProjectSchema.index({ createdAt: -1 });
+ProjectSchema.index({ category: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Project', ProjectSchema);

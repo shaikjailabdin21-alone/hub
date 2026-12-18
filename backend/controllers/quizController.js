@@ -16,21 +16,23 @@ const findQuizByIdOrSlug = (id) => {
 const getQuizzes = async (req, res) => {
   try {
     const { hub } = req.query;
-    const filter = hub ? { hubSlug: hub.toLowerCase() } : {};
+    const match = hub ? { hubSlug: hub.toLowerCase() } : {};
 
-    const quizzes = await Quiz.find(filter).select('title topicSlug hubSlug difficulty passingScore questions');
+    const formatted = await Quiz.aggregate([
+      { $match: match },
+      {
+        $project: {
+          title: 1,
+          topicSlug: 1,
+          hubSlug: 1,
+          difficulty: 1,
+          passingScore: 1,
+          questionsCount: { $size: { $ifNull: ['$questions', []] } },
+        },
+      },
+    ]);
 
-    // Transform to not expose answers immediately in list view
-    const formatted = quizzes.map((q) => ({
-      _id: q._id,
-      title: q.title,
-      topicSlug: q.topicSlug,
-      hubSlug: q.hubSlug,
-      difficulty: q.difficulty,
-      passingScore: q.passingScore,
-      questionsCount: q.questions.length,
-    }));
-
+    res.set('Cache-Control', 'public, max-age=180, stale-while-revalidate=60');
     return res.status(200).json({
       success: true,
       count: formatted.length,
@@ -51,7 +53,9 @@ const getQuizzes = async (req, res) => {
 const getQuizById = async (req, res) => {
   try {
     const { id } = req.params;
-    const quiz = await findQuizByIdOrSlug(id);
+    const quiz = await findQuizByIdOrSlug(id)
+      .select('title topicSlug hubSlug difficulty passingScore questions._id questions.question questions.options')
+      .lean();
 
     if (!quiz) {
       return res.status(404).json({

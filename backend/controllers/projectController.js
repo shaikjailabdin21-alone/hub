@@ -29,7 +29,8 @@ const getProjects = async (req, res) => {
 
     const projects = await Project.find(filter)
       .populate('user', 'name college branch')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     return res.status(200).json({
       success: true,
@@ -56,7 +57,9 @@ const getProjectById = async (req, res) => {
         message: 'Project not found.',
       });
     }
-    const project = await Project.findById(req.params.id).populate('user', 'name college branch');
+    const project = await Project.findById(req.params.id)
+      .populate('user', 'name college branch')
+      .lean();
     if (!project) {
       return res.status(404).json({
         success: false,

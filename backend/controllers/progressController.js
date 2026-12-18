@@ -12,16 +12,13 @@ const getProgress = async (req, res) => {
   try {
     const userId = req.user._id;
 
-    // Fetch user record for streak
-    const user = await User.findById(userId);
-
-    // Fetch user progress records
-    const progressList = await Progress.find({ user: userId });
-
-    // Fetch total topics per hub
-    const allTopics = await Topic.find().select('title slug hubSlug category');
-    const totalProjects = await Project.countDocuments({ user: userId });
-    const totalQuizzes = await Quiz.countDocuments();
+    // Fetch user progress, all topics summary, user project count, and total quizzes in parallel
+    const [progressList, allTopics, totalProjects, totalQuizzes] = await Promise.all([
+      Progress.find({ user: userId }).sort({ updatedAt: -1 }).lean(),
+      Topic.find().select('title slug hubSlug category').lean(),
+      Project.countDocuments({ user: userId }),
+      Quiz.estimatedDocumentCount(),
+    ]);
 
     const hubs = ['technical', 'skills', 'coding', 'career', 'project'];
     const hubStats = {};
@@ -69,13 +66,12 @@ const getProgress = async (req, res) => {
       Math.round((overallTopicRatio * 0.5 + overallQuizRatio * 0.3 + overallProjectRatio * 0.2) * 100)
     );
 
-    // Recently studied topics
-    const recentProgress = await Progress.find({ user: userId })
-      .sort({ updatedAt: -1 })
-      .limit(5);
-
-    const recentTopicSlugs = recentProgress.map((p) => p.topicSlug);
-    const recentTopics = allTopics.filter((t) => recentTopicSlugs.includes(t.slug));
+    // Derive recently studied topics in memory from pre-sorted progressList
+    const topicBySlug = new Map(allTopics.map((t) => [t.slug, t]));
+    const recentTopics = progressList
+      .slice(0, 5)
+      .map((p) => topicBySlug.get(p.topicSlug))
+      .filter(Boolean);
 
     return res.status(200).json({
       success: true,
@@ -87,7 +83,7 @@ const getProgress = async (req, res) => {
         totalQuizzesCount: totalQuizzes,
         avgQuizScore,
         totalProjects,
-        streak: user?.streak || 7,
+        streak: req.user?.streak || 7,
         hubStats,
         recentTopics,
         progressList,

@@ -8,50 +8,38 @@ const { sendWeeklyReport } = require('./emailService');
  */
 const generateWeeklyStats = async () => {
   const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-  const totalUsers = await User.countDocuments();
-  const newUsersThisWeek = await User.countDocuments({ createdAt: { $gte: oneWeekAgo } });
-  const activeUsers = await User.countDocuments({ lastActive: { $gte: oneWeekAgo } });
-
-  // Compute total logins across all users
-  const userLogins = await User.aggregate([
-    { $group: { _id: null, total: { $sum: '$loginCount' } } },
+  const [[userStats], moduleCounts] = await Promise.all([
+    User.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalUsers: { $sum: 1 },
+          newUsersThisWeek: { $sum: { $cond: [{ $gte: ['$createdAt', oneWeekAgo] }, 1, 0] } },
+          activeUsers: { $sum: { $cond: [{ $gte: ['$lastActive', oneWeekAgo] }, 1, 0] } },
+          totalLogins: { $sum: '$loginCount' },
+        },
+      },
+    ]),
+    Activity.aggregate([
+      { $match: { createdAt: { $gte: oneWeekAgo } } },
+      { $group: { _id: '$module', count: { $sum: 1 } } },
+    ]),
   ]);
-  const totalLogins = userLogins[0]?.total || 0;
 
-  // Module activities in past 7 days
-  const projectViews = await Activity.countDocuments({
-    module: 'Project Hub',
-    createdAt: { $gte: oneWeekAgo },
-  });
-  const codingActivity = await Activity.countDocuments({
-    module: 'Coding Hub',
-    createdAt: { $gte: oneWeekAgo },
-  });
-  const technicalHubActivity = await Activity.countDocuments({
-    module: 'Technical Hub',
-    createdAt: { $gte: oneWeekAgo },
-  });
-  const developerToolsActivity = await Activity.countDocuments({
-    module: 'Developer Tools',
-    createdAt: { $gte: oneWeekAgo },
-  });
-  const careerHubActivity = await Activity.countDocuments({
-    module: 'Career Hub',
-    createdAt: { $gte: oneWeekAgo },
-  });
+  const moduleMap = new Map(moduleCounts.map((m) => [m._id, m.count]));
+  const u = userStats || {};
 
   return {
-    totalUsers,
-    newUsersThisWeek,
-    activeUsers,
-    totalLogins,
-    projectViews,
-    codingActivity,
-    technicalHubActivity,
-    developerToolsActivity,
-    careerHubActivity,
+    totalUsers: u.totalUsers || 0,
+    newUsersThisWeek: u.newUsersThisWeek || 0,
+    activeUsers: u.activeUsers || 0,
+    totalLogins: u.totalLogins || 0,
+    projectViews: moduleMap.get('Project Hub') || 0,
+    codingActivity: moduleMap.get('Coding Hub') || 0,
+    technicalHubActivity: moduleMap.get('Technical Hub') || 0,
+    developerToolsActivity: moduleMap.get('Developer Tools') || 0,
+    careerHubActivity: moduleMap.get('Career Hub') || 0,
     generatedAt: new Date(),
   };
 };

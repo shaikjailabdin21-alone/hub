@@ -3,13 +3,8 @@
 @import './dashboard.css';
 @import './hubs.css';
 @import './cards.css';
-@import './quiz.css';
-@import './progress.css';
 @import './animations.css';
-@import './developerTools.css';
-@import './codingWorkspace.css';
 @import './responsive.css';
-@import './auth.css';
 
 :root {
   /* Core Deep Blue & Obsidian Black SaaS Palette */

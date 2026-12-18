@@ -1,10 +1,9 @@
-const nodemailer = require('nodemailer');
-
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'shaikjailabdin21@gmail.com';
 
-// Create nodemailer transporter if environment credentials exist
+// Lazily require nodemailer only when SMTP credentials are configured
 const createTransporter = () => {
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    const nodemailer = require('nodemailer');
     return nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port: Number(process.env.SMTP_PORT) || 587,

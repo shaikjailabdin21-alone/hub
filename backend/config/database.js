@@ -227,8 +227,11 @@ const connectDB = async () => {
     heartbeatFrequencyMS: 10000,
     maxPoolSize: 10,
     minPoolSize: 1,
+    maxIdleTimeMS: 60000,
+    autoIndex: !isProduction,
     retryWrites: true,
     w: 'majority',
+    ...(isAtlas ? { compressors: ['zlib'] } : {}),
     ...( /^mongodb\+srv:/i.test(uri) ? {} : { family: 4 } ),
   };
 

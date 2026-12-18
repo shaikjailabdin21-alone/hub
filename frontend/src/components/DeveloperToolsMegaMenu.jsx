@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { developerTools, developerToolCategories } from '../data/developerToolsData';
 import DeveloperToolCard from './DeveloperToolCard';
 import ToolDetailsModal from './ToolDetailsModal';
+import '../styles/developerTools.css';
 
 const DeveloperToolsMegaMenu = ({ isOpen, onClose }) => {
   const [selectedCategory, setSelectedCategory] = useState('All Tools');

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import '../styles/codingWorkspace.css';
 
 const CodingWorkspace = ({ problem, onBack, onComplete }) => {
   const [selectedLang, setSelectedLang] = useState('javascript');

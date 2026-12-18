@@ -338,8 +338,7 @@ const login = async (req, res) => {
 // @access  Private
 const getMe = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('-password');
-    if (!user) {
+    if (!req.user) {
       return res.status(404).json({
         success: false,
         message: 'User profile not found.',
@@ -348,7 +347,7 @@ const getMe = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      user: serializeUser(user),
+      user: serializeUser(req.user),
     });
   } catch (error) {
     console.error('[GetMe Error]:', error);

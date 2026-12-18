@@ -2,6 +2,7 @@ import React from 'react';
 import { useProgress } from '../hooks/useProgress';
 import { useAuth } from '../hooks/useAuth';
 import ProgressBar from '../components/ProgressBar';
+import '../styles/progress.css';
 
 const Progress = () => {
   const { user } = useAuth();

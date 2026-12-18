@@ -57,4 +57,6 @@ const QuizSchema = new mongoose.Schema(
   }
 );
 
+QuizSchema.index({ hubSlug: 1 });
+
 module.exports = mongoose.model('Quiz', QuizSchema);

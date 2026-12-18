@@ -63,4 +63,4 @@ const HubCard = ({ hub, progress = 0 }) => {
   );
 };
 
-export default HubCard;
+export default React.memo(HubCard);

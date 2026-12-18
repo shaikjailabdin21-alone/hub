@@ -2,13 +2,12 @@ import React from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useProgress } from '../hooks/useProgress';
-import { developerTools } from '../data/developerToolsData';
 
 const navLinks = [
   { name: 'Dashboard', path: '/dashboard', icon: '🏠' },
   { name: 'Technical Skills', path: '/technical-hub', icon: '🖥️' },
   { name: 'Coding', path: '/coding-hub', icon: '💻' },
-  { name: 'Developer Tools', path: '/developer-tools', icon: '🛠️', badge: String(developerTools.length) },
+  { name: 'Developer Tools', path: '/developer-tools', icon: '🛠️', badge: '20' },
   { name: 'Project Hub', path: '/project-hub', icon: '📁' },
   { name: 'Career', path: '/career-hub', icon: '🎯' },
   { name: 'Analytics & Budget', path: '/progress', icon: '📊' },
